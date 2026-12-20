@@ -24,7 +24,10 @@ import 'web_password_form.dart';
 import 'web_archived_products.dart';
 import 'web_cameroun_time.dart';
 import 'web_product_edit_form.dart';
+import 'web_product_delete.dart';
 import 'web_product_detail.dart';
+import 'web_reopen_day.dart';
+import 'web_shop_create_form.dart';
 import 'web_taking_form.dart';
 import 'web_journal_data.dart';
 import 'web_mode_data.dart';
@@ -35,6 +38,7 @@ import 'web_order_detail.dart';
 import 'web_simple_sale_form.dart';
 import 'web_shop_settings.dart';
 import 'web_simple_report_pdf.dart';
+import 'web_stock_correction_form.dart';
 import 'web_stock_recharge_form.dart';
 import 'web_theme.dart';
 
@@ -635,6 +639,67 @@ class _WebAccueilState extends State<_WebAccueil> {
     }
   }
 
+  void _annoncer(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _rouvrirJournee() async {
+    final boutique = _boutique;
+    if (boutique == null || boutique.role != 'owner') return;
+    final confirme = await showDialog<bool>(
+      context: context,
+      builder: (dialogue) => AlertDialog(
+        title: const Text('Rouvrir la journée ?'),
+        content: const Text(
+          'Tu pourras de nouveau vendre aujourd’hui.\n\n'
+          'Le comptage déjà fait et son écart seront conservés dans la note '
+          'de la journée. Il faudra recompter la caisse en refermant.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogue, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogue, true),
+            child: const Text('Rouvrir'),
+          ),
+        ],
+      ),
+    );
+    if (confirme != true) return;
+    try {
+      await rouvrirJourneeWeb(_client, boutique.id);
+      _annoncer('Journée rouverte. Tu peux vendre à nouveau.');
+    } catch (_) {
+      _annoncer('Réouverture non confirmée. Vérifie Internet puis réessaie.');
+    }
+    // Même après un échec : l'écran doit montrer l'état réel du serveur.
+    if (mounted && _boutique?.id == boutique.id) {
+      await _chargerCaisse(boutique);
+      await _chargerBilan(boutique);
+    }
+  }
+
+  Future<void> _ouvrirCreationBoutique() async {
+    final active = _boutique;
+    if (active == null || active.role != 'owner') return;
+    final id = await _ouvrirPanneau<String>(
+      WebShopCreateForm(boutiqueActive: active.id),
+    );
+    if (id == null || !mounted) return;
+    await _chargerBoutiques();
+    // Basculer tout de suite : sinon les prochains réglages s'appliqueraient
+    // à l'ancienne boutique (vécu sur Android le 20/08/2026).
+    final nouvelle = _boutiques.where((b) => b.id == id).firstOrNull;
+    if (nouvelle == null || !mounted) return;
+    await _chargerProduits(nouvelle);
+    _annoncer('${nouvelle.nom} est créée et ouverte.');
+  }
+
   Future<void> _ouvrirMotDePasse() async {
     final formulaire = const WebPasswordForm();
     final bool? change;
@@ -908,6 +973,15 @@ class _WebAccueilState extends State<_WebAccueil> {
   Future<void> _ouvrirVente() async {
     final boutique = _boutique;
     if (boutique == null || !_stockInitialAutorise) return;
+    // Confort seulement : la fonction serveur refuse aussi la vente.
+    if (_caisse?.clotureAujourdhui ?? false) {
+      _annoncer(
+        boutique.role == 'owner'
+            ? 'Journée clôturée. Rouvre-la dans la Caisse pour vendre.'
+            : 'Journée clôturée. Demande au propriétaire de la rouvrir.',
+      );
+      return;
+    }
     final formulaire = WebSimpleSaleForm(
       shopId: boutique.id,
       produits: _produits,
@@ -1003,6 +1077,79 @@ class _WebAccueilState extends State<_WebAccueil> {
       await _ouvrirRechargeProduit(produit);
     } else if (action == WebProductDetailAction.archiver) {
       await _archiverProduit(produit);
+    } else if (action == WebProductDetailAction.corriger) {
+      await _ouvrirCorrectionStock(produit);
+    } else if (action == WebProductDetailAction.supprimer) {
+      await _supprimerProduit(produit);
+    }
+  }
+
+  Future<void> _ouvrirCorrectionStock(Map<String, dynamic> produit) async {
+    final boutique = _boutique;
+    if (boutique == null ||
+        boutique.role != 'owner' ||
+        !_stockInitialAutorise) {
+      return;
+    }
+    await _ouvrirPanneau<bool>(
+      WebStockCorrectionForm(shopId: boutique.id, produit: produit),
+      largeur: 490,
+    );
+    // Relire même si le formulaire est fermé sans confirmation : la correction
+    // a pu passer, ou le stock changer sur un autre appareil.
+    if (mounted && _boutique?.id == boutique.id) {
+      await _chargerProduits(boutique);
+    }
+  }
+
+  Future<void> _supprimerProduit(Map<String, dynamic> produit) async {
+    final boutique = _boutique;
+    if (boutique == null ||
+        boutique.role != 'owner' ||
+        !_stockInitialAutorise) {
+      return;
+    }
+    final confirme = await showDialog<bool>(
+      context: context,
+      builder: (dialogue) => AlertDialog(
+        title: Text('Supprimer ${produit['name']} ?'),
+        content: const Text(
+          'Le produit disparaît de ton stock. Cette action est définitive.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogue, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: WebPalette.danger),
+            onPressed: () => Navigator.pop(dialogue, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (confirme != true) return;
+    try {
+      final supprime = await supprimerProduitSansHistoireWeb(
+        _client,
+        shopId: boutique.id,
+        productId: produit['id'] as String,
+      );
+      if (!mounted) return;
+      if (!supprime) {
+        _annoncer(
+          '${produit['name']} a déjà servi : l’effacer changerait tes anciens '
+          'bilans. Archive-le plutôt.',
+        );
+        return;
+      }
+      _annoncer('${produit['name']} supprimé.');
+      if (_boutique?.id == boutique.id) await _chargerProduits(boutique);
+    } catch (_) {
+      _annoncer(
+        'Suppression non confirmée. Vérifie Internet puis actualise le stock.',
+      );
     }
   }
 
@@ -1759,6 +1906,12 @@ class _WebAccueilState extends State<_WebAccueil> {
             label: const Text('Historique d’audit'),
             style: TextButton.styleFrom(foregroundColor: Colors.white70),
           ),
+          TextButton.icon(
+            onPressed: _ouvrirCreationBoutique,
+            icon: const Icon(Icons.add_business_outlined, size: 18),
+            label: const Text('Ajouter une boutique'),
+            style: TextButton.styleFrom(foregroundColor: Colors.white70),
+          ),
         ],
         TextButton.icon(
           onPressed: _ouvrirMotDePasse,
@@ -2306,8 +2459,15 @@ class _WebAccueilState extends State<_WebAccueil> {
                   icon: const Icon(Icons.task_alt_outlined),
                   label: const Text('Clôturer la journée'),
                 )
-              else
+              else ...[
                 const Chip(label: Text('Journée clôturée')),
+                if (_boutique?.role == 'owner')
+                  OutlinedButton.icon(
+                    onPressed: _rouvrirJournee,
+                    icon: const Icon(Icons.lock_open_outlined),
+                    label: const Text('Rouvrir la journée'),
+                  ),
+              ],
               IconButton(
                 tooltip: 'Actualiser la caisse',
                 onPressed: _boutique == null ? null : () => _chargerCaisse(_boutique!),
@@ -3094,6 +3254,7 @@ class _WebAccueilState extends State<_WebAccueil> {
                       if (value == 'password') _ouvrirMotDePasse();
                       if (value == 'reglages') _ouvrirReglagesBoutique();
                       if (value == 'audit') _ouvrirJournalAudit();
+                      if (value == 'boutique') _ouvrirCreationBoutique();
                     },
                     itemBuilder: (_) => [
                       if (_boutique?.role == 'owner') ...[
@@ -3104,6 +3265,10 @@ class _WebAccueilState extends State<_WebAccueil> {
                         const PopupMenuItem(
                           value: 'audit',
                           child: Text('Historique d’audit'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'boutique',
+                          child: Text('Ajouter une boutique'),
                         ),
                       ],
                       const PopupMenuItem(

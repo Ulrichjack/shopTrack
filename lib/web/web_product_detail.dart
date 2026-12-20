@@ -50,7 +50,14 @@ class WebProductPhoto extends StatelessWidget {
 
 /// Fiche de consultation web. Le grand cadre photo est le premier élément,
 /// comme sur Android ; une modification éventuelle s'ouvre ensuite à part.
-enum WebProductDetailAction { modifier, photo, recharge, archiver }
+enum WebProductDetailAction {
+  modifier,
+  photo,
+  recharge,
+  corriger,
+  archiver,
+  supprimer,
+}
 
 class WebProductDetail extends StatefulWidget {
   const WebProductDetail({
@@ -213,6 +220,16 @@ class _WebProductDetailState extends State<WebProductDetail> {
                 label: const Text('Ajouter du stock'),
               ),
               const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _envoiPhoto
+                    ? null
+                    : () => Navigator.of(
+                        context,
+                      ).pop(WebProductDetailAction.corriger),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Corriger le stock'),
+              ),
+              const SizedBox(height: 10),
             ],
             OutlinedButton.icon(
               onPressed: _envoiPhoto ? null : _choisirPhoto,
@@ -248,6 +265,16 @@ class _WebProductDetailState extends State<WebProductDetail> {
                     : () => Navigator.of(context).pop(WebProductDetailAction.archiver),
                 icon: const Icon(Icons.archive_outlined),
                 label: const Text('Archiver le produit'),
+              ),
+              TextButton.icon(
+                onPressed: _envoiPhoto
+                    ? null
+                    : () => Navigator.of(
+                        context,
+                      ).pop(WebProductDetailAction.supprimer),
+                style: TextButton.styleFrom(foregroundColor: WebPalette.danger),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Supprimer (créé par erreur)'),
               ),
             ],
           ],

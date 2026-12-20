@@ -325,3 +325,28 @@ du serveur, l'aller-retour web ↔ Android, la photo et le scan sur Safari
 iPhone. Rendre un widget en test n'est pas le connecter. Il faut pour cela la
 clé publique de staging et un compte de test, ou que la checklist manuelle
 soit cochée sur un vrai navigateur. Aucune commande Supabase n'a été lancée.
+
+## Quatre gestes manquants, et premier parcours cliqué (20 décembre 2026)
+
+La parité annoncée le 26/11 oubliait quatre gestes du propriétaire. Ajoutés,
+en mode simple :
+
+- **Rouvrir la journée** (Caisse) : comptage et écart conservés dans la note.
+- **Corriger le stock** (fiche produit) : on saisit la quantité en rayon, le web
+  envoie l'écart par `apply_stock_movement`. Si le stock a changé pendant la
+  saisie, rien n'est écrit et le nouveau stock est affiché.
+- **Supprimer un produit** jamais utilisé ; sinon, le web renvoie à l'archivage.
+- **Ajouter une boutique**, avec les réglages de la boutique active.
+
+Deux défauts corrigés par `202612200001`, appliquée **sur staging seulement** :
+
+- Une boutique sans ligne `shop_settings` (toute inscription web) se voyait
+  refuser vente, clôture et modification de prix.
+- Une vente web restait possible après la clôture du jour.
+
+Vérifié dans Chrome connecté à staging, avec un compte fictif et relecture en
+base après chaque geste. La correction de stock n'apparaît pas dans
+l'historique d'audit (trace dans `stock_sync_operations` seulement).
+
+**Reste à valider :** aller-retour web ↔ Android, vrai téléphone, photo et scan
+sur Safari iPhone, parcours d'un compte vendeur.

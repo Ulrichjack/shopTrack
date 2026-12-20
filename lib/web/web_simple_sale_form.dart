@@ -200,6 +200,9 @@ class _WebSimpleSaleFormState extends State<WebSimpleSaleForm> {
         setState(
           () => _erreur = erreur is PostgrestException && erreur.code == '23514'
               ? 'Stock insuffisant. Actualise les produits avant de réessayer.'
+              : erreur is PostgrestException && erreur.code == '55000'
+              ? 'Journée clôturée. Le propriétaire doit la rouvrir dans la '
+                    'Caisse avant une nouvelle vente.'
               : 'Vente non confirmée. Vérifie Internet puis réessaie sans changer le panier.',
         );
       }
