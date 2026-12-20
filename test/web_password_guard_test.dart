@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shoptrack/web/web_password_form.dart';
 
@@ -34,5 +35,48 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  testWidgets('mot de passe imposé : la page reste, pas d’écran blanc', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => fermerFormulaireMotDePasse(context),
+            child: const Text('page'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('page'));
+    await tester.pumpAndSettle();
+    expect(find.text('page'), findsOneWidget);
+  });
+
+  testWidgets('ouvert en boîte de dialogue, il se ferme', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<bool>(
+              context: context,
+              builder: (dialogue) => TextButton(
+                onPressed: () => fermerFormulaireMotDePasse(dialogue),
+                child: const Text('fermer'),
+              ),
+            ),
+            child: const Text('ouvrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('ouvrir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('fermer'));
+    await tester.pumpAndSettle();
+    expect(find.text('fermer'), findsNothing);
+    expect(find.text('ouvrir'), findsOneWidget);
   });
 }

@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/sync/table_selon_role.dart';
 import '../core/utils/daily_cash_calculator.dart';
 import 'web_cameroun_time.dart';
 
@@ -50,7 +51,7 @@ Future<WebCashData> chargerCaisseWeb(
   // première ligne. Deux requêtes auraient pu se contredire si une clôture
   // tombait entre les deux.
   final clotures = await client
-      .from('daily_closings')
+      .from('vendeur_daily_closings')
       .select('closing_date,closed_at,total_sales,total_withdrawals,physical_cash,calculated_cash,cash_gap,note')
       .eq('shop_id', shopId)
       .eq('is_closed', true)
@@ -67,7 +68,7 @@ Future<WebCashData> chargerCaisseWeb(
   final borne = debut?.toUtc().toIso8601String();
   final ventes = await _chargerToutesLesLignes((premier, dernier) {
     var requete = client
-        .from('sales')
+        .from(tableSelonRole('sales', estPatron))
         .select(estPatron
             ? 'id,total_amount,total_profit,created_at'
             : 'id,total_amount,created_at')

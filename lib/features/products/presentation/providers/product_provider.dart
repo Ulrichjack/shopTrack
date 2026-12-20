@@ -6,6 +6,8 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+import '../../../../core/providers/employees_provider.dart';
+import '../../../../core/sync/table_selon_role.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/sync/sync_service.dart';
 import '../../../../core/sync/revision_donnees.dart';
@@ -209,8 +211,9 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
     final shopId = await ref.read(currentShopIdProvider.future);
     if (shopId == null || shopId.isEmpty) return null;
 
+    final estPatron = await ref.read(estProprietaireProvider.future);
     final remote = await Supabase.instance.client
-        .from('products')
+        .from(tableSelonRole('products', estPatron))
         .select()
         .eq('shop_id', shopId)
         .eq('barcode', barcode)

@@ -46,7 +46,7 @@ class _WebCashClosingFormState extends State<WebCashClosingForm> {
     try {
       final jour = dateCamerounMaintenant();
       final date = '${jour.year}-${jour.month.toString().padLeft(2, '0')}-${jour.day.toString().padLeft(2, '0')}';
-      final existante = await client.from('daily_closings')
+      final existante = await client.from('vendeur_daily_closings')
           .select('id,is_closed')
           .eq('shop_id', widget.shopId)
           .eq('closing_date', date)
@@ -66,7 +66,7 @@ class _WebCashClosingFormState extends State<WebCashClosingForm> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (erreur) {
       try {
-        final confirme = await client.from('daily_closings')
+        final confirme = await client.from('vendeur_daily_closings')
             .select('id,is_closed').eq('id', _id).eq('shop_id', widget.shopId)
             .maybeSingle();
         if (confirme?['is_closed'] == true) {

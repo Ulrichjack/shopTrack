@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import '../core/sync/table_selon_role.dart';
 import '../features/products/domain/catalogue_csv.dart';
 import '../features/products/domain/entities/product_entity.dart';
 import '../features/products/presentation/screens/barcode_scanner_screen.dart';
@@ -384,7 +385,7 @@ class _WebAccueilState extends State<_WebAccueil> {
       // le catalogue évite une valeur de stock ou une recherche tronquée.
       for (var debut = 0; ; debut += 500) {
         final page = await _client
-            .from('products')
+            .from(tableSelonRole('products', boutique.role == 'owner'))
             .select(champs)
             .eq('shop_id', boutique.id)
             .isFilter('archived_at', null)

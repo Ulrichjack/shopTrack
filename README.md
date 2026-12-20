@@ -62,6 +62,7 @@ supabase/migrations/202611130001_web_simple_product_edit.sql
 supabase/migrations/202611130002_web_simple_sale.sql
 supabase/migrations/202611130003_web_simple_close_day.sql
 supabase/migrations/202612200001_web_simple_sans_reglages_et_jour_clos.sql
+supabase/migrations/202612200002_vendeur_sans_couts.sql
 ```
 
 ### Fonctions serveur

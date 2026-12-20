@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../database/app_database.dart';
+import '../providers/employees_provider.dart';
 import '../providers/current_shop_provider.dart';
 import 'pull_registry.dart';
 import 'revision_donnees.dart';
@@ -182,9 +183,13 @@ class SyncService {
         }
       }
 
+      final estPatron = await ref.read(estProprietaireProvider.future);
       final resultats = await Future.wait([
         for (final table in tablesTirees)
-          tirer(table.nom, table.tirer(supabase, shopId)),
+          tirer(
+            table.nom,
+            table.tirer(supabase, shopId, estPatron: estPatron),
+          ),
       ]);
 
       // Fusionner au lieu de vider les tables protège les écritures faites
@@ -481,6 +486,14 @@ class SyncService {
           },
         );
       case 'ADD_CLOSING':
+        if (!await ref.read(estProprietaireProvider.future)) {
+          // Le téléphone d'un vendeur ignore la marge : le serveur la calcule.
+          await supabase.rpc(
+            'vendeur_cloturer',
+            params: {'p_cloture': payload},
+          );
+          return;
+        }
         await supabase
             .from('daily_closings')
             .upsert(payload, onConflict: 'shop_id,closing_date');
@@ -545,13 +558,22 @@ class SyncService {
     );
     final itemsData = List<Map<String, dynamic>>.from(payload['items']);
 
-    await supabase.from('sales').upsert(saleData);
     final rowsToInsert = itemsData.map((item) {
       final row = Map<String, dynamic>.from(item);
       row.remove('stock_movement_id');
       return row;
     }).toList();
-    await supabase.from('sale_items').upsert(rowsToInsert);
+    if (await ref.read(estProprietaireProvider.future)) {
+      await supabase.from('sales').upsert(saleData);
+      await supabase.from('sale_items').upsert(rowsToInsert);
+    } else {
+      // Ses bénéfices locaux sont faux (coûts à zéro) : ne jamais les envoyer
+      // dans les tables. Le serveur les calcule.
+      await supabase.rpc(
+        'vendeur_enregistrer_vente',
+        params: {'p_sale': saleData, 'p_items': rowsToInsert},
+      );
+    }
 
     for (final item in itemsData) {
       await supabase.rpc(

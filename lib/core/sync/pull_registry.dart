@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../database/app_database.dart';
+import 'table_selon_role.dart';
 
 /// Une table qui descend du serveur, déclarée **à un seul endroit**.
 ///
@@ -31,7 +32,12 @@ abstract class TableTiree {
   /// La table Drift visée.
   TableInfo<Table, dynamic> cible(AppDatabase db);
 
-  Future<dynamic> tirer(SupabaseClient supabase, String shopId);
+  /// [estPatron] choisit la source des tables à coûts, voir [tableSelonRole].
+  Future<dynamic> tirer(
+    SupabaseClient supabase,
+    String shopId, {
+    required bool estPatron,
+  });
 
   void appliquer(AppDatabase db, Batch batch, List<dynamic> lignes);
 }
@@ -39,7 +45,11 @@ abstract class TableTiree {
 TableTiree _tableTiree<T extends Table, D>({
   required String nom,
   required TableInfo<T, D> Function(AppDatabase db) cible,
-  required Future<dynamic> Function(SupabaseClient supabase, String shopId)
+  required Future<dynamic> Function(
+    SupabaseClient supabase,
+    String shopId,
+    bool estPatron,
+  )
   requete,
   required Insertable<D> Function(Map<String, dynamic> ligne) versLigne,
   Set<String> colonnesLocales = const {},
@@ -69,15 +79,18 @@ class _TableTireeImpl<T extends Table, D> implements TableTiree {
   final Set<String> colonnesLocales;
 
   final TableInfo<T, D> Function(AppDatabase) cibleFn;
-  final Future<dynamic> Function(SupabaseClient, String) requete;
+  final Future<dynamic> Function(SupabaseClient, String, bool) requete;
   final Insertable<D> Function(Map<String, dynamic>) versLigne;
 
   @override
   TableInfo<Table, dynamic> cible(AppDatabase db) => cibleFn(db);
 
   @override
-  Future<dynamic> tirer(SupabaseClient supabase, String shopId) =>
-      requete(supabase, shopId);
+  Future<dynamic> tirer(
+    SupabaseClient supabase,
+    String shopId, {
+    required bool estPatron,
+  }) => requete(supabase, shopId, estPatron);
 
   /// Fusionner au lieu de vider : `insertOrReplace` protège les écritures
   /// faites hors ligne qui ne sont pas encore parties.
@@ -114,8 +127,10 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'products',
     cible: (db) => db.localProducts,
-    requete: (supabase, shopId) =>
-        supabase.from('products').select().eq('shop_id', shopId),
+    requete: (supabase, shopId, estPatron) => supabase
+        .from(tableSelonRole('products', estPatron))
+        .select()
+        .eq('shop_id', shopId),
     versLigne: (p) => LocalProduct(
       id: p['id'],
       shopId: p['shop_id'],
@@ -135,7 +150,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'cash_movements',
     cible: (db) => db.localCashMovements,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('cash_movements').select().eq('shop_id', shopId),
     versLigne: (c) => LocalCashMovement(
       id: c['id'],
@@ -151,8 +166,10 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'sales',
     cible: (db) => db.localSales,
-    requete: (supabase, shopId) =>
-        supabase.from('sales').select().eq('shop_id', shopId),
+    requete: (supabase, shopId, estPatron) => supabase
+        .from(tableSelonRole('sales', estPatron))
+        .select()
+        .eq('shop_id', shopId),
     versLigne: (s) => LocalSale(
       id: s['id'],
       shopId: s['shop_id'],
@@ -166,10 +183,12 @@ final List<TableTiree> tablesTirees = [
     nom: 'sale_items',
     cible: (db) => db.localSaleItems,
     // Les lignes de vente n'ont pas de `shop_id` : on passe par la vente.
-    requete: (supabase, shopId) => supabase
-        .from('sale_items')
-        .select('*, sales!inner(shop_id)')
-        .eq('sales.shop_id', shopId),
+    requete: (supabase, shopId, estPatron) => estPatron
+        ? supabase
+              .from('sale_items')
+              .select('*, sales!inner(shop_id)')
+              .eq('sales.shop_id', shopId)
+        : supabase.from('vendeur_sale_items').select().eq('shop_id', shopId),
     versLigne: (i) => LocalSaleItem(
       id: i['id'],
       saleId: i['sale_id'],
@@ -190,8 +209,10 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'daily_closings',
     cible: (db) => db.localDailyClosings,
-    requete: (supabase, shopId) =>
-        supabase.from('daily_closings').select().eq('shop_id', shopId),
+    requete: (supabase, shopId, estPatron) => supabase
+        .from(tableSelonRole('daily_closings', estPatron))
+        .select()
+        .eq('shop_id', shopId),
     versLigne: (c) => LocalDailyClosing(
       id: c['id'],
       shopId: c['shop_id'],
@@ -216,7 +237,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'supply_cycles',
     cible: (db) => db.localSupplyCycles,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('supply_cycles').select().eq('shop_id', shopId),
     versLigne: (c) => LocalSupplyCycle(
       id: c['id'],
@@ -233,10 +254,10 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'product_units',
     cible: (db) => db.localProductUnits,
-    requete: (supabase, shopId) => supabase
+    requete: (supabase, shopId, estPatron) => supabase
         .from('product_units')
-        .select('*, products!inner(shop_id)')
-        .eq('products.shop_id', shopId),
+        .select('*, ${tableSelonRole('products', estPatron)}!inner(shop_id)')
+        .eq('${tableSelonRole('products', estPatron)}.shop_id', shopId),
     versLigne: (u) => LocalProductUnit(
       id: u['id'],
       productId: u['product_id'],
@@ -248,7 +269,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'cycle_losses',
     cible: (db) => db.localCycleLosses,
-    requete: (supabase, shopId) => supabase
+    requete: (supabase, shopId, estPatron) => supabase
         .from('cycle_losses')
         .select('*, supply_cycles!inner(shop_id)')
         .eq('supply_cycles.shop_id', shopId),
@@ -266,7 +287,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'shop_takings',
     cible: (db) => db.localShopTakings,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('shop_takings').select().eq('shop_id', shopId),
     versLigne: (t) => LocalShopTaking(
       shopId: t['shop_id'],
@@ -279,7 +300,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'inventory_counts',
     cible: (db) => db.localInventoryCounts,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('inventory_counts').select().eq('shop_id', shopId),
     versLigne: (c) => LocalInventoryCount(
       id: c['id'],
@@ -300,7 +321,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'stock_movements',
     cible: (db) => db.localStockMovements,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('stock_movements').select().eq('shop_id', shopId),
     versLigne: (m) => LocalStockMovement(
       id: m['id'],
@@ -316,7 +337,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'inventory_losses',
     cible: (db) => db.localInventoryLosses,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('inventory_losses').select().eq('shop_id', shopId),
     versLigne: (l) => LocalInventoryLoss(
       id: l['id'],
@@ -336,7 +357,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'clients',
     cible: (db) => db.localClients,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('clients').select().eq('shop_id', shopId),
     versLigne: (c) => LocalClient(
       id: c['id'],
@@ -352,7 +373,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'dossiers_commandes',
     cible: (db) => db.localDossiersCommandes,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('dossiers_commandes').select().eq('shop_id', shopId),
     versLigne: (d) => LocalDossiersCommande(
       id: d['id'],
@@ -379,7 +400,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'paiements_commandes',
     cible: (db) => db.localPaiementsCommandes,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('paiements_commandes').select().eq('shop_id', shopId),
     versLigne: (p) => LocalPaiementsCommande(
       id: p['id'],
@@ -402,7 +423,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'stock_purchases',
     cible: (db) => db.localStockPurchases,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('stock_purchases').select().eq('shop_id', shopId),
     versLigne: (p) => LocalStockPurchase(
       id: p['id'],
@@ -418,7 +439,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'product_prices',
     cible: (db) => db.localProductPrices,
-    requete: (supabase, shopId) =>
+    requete: (supabase, shopId, estPatron) =>
         supabase.from('product_prices').select().eq('shop_id', shopId),
     versLigne: (p) => LocalProductPrice(
       id: p['id'],
@@ -434,7 +455,7 @@ final List<TableTiree> tablesTirees = [
   _tableTiree(
     nom: 'stock_transfers',
     cible: (db) => db.localStockTransfers,
-    requete: (supabase, shopId) => supabase
+    requete: (supabase, shopId, estPatron) => supabase
         .from('stock_transfers')
         .select()
         .or('from_shop_id.eq.$shopId,to_shop_id.eq.$shopId'),

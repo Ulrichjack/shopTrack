@@ -41,9 +41,9 @@ Future<WebJournalDay> chargerJournalWeb(
   // Toujours filtrer par shop_id : un compte peut gérer plusieurs boutiques.
   // Ne sélectionner ni prix d'achat, ni marge, ni bénéfice côté vendeur.
   final ventes = await client
-      .from('sales')
+      .from('vendeur_sales')
       .select(
-        'id,total_amount,created_at,sale_items(product_name,quantity,sell_price)',
+        'id,total_amount,created_at,sale_items:vendeur_sale_items(product_name,quantity,sell_price)',
       )
       .eq('shop_id', shopId)
       .gte('created_at', debut)

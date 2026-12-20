@@ -350,3 +350,34 @@ l'historique d'audit (trace dans `stock_sync_operations` seulement).
 
 **Reste à valider :** aller-retour web ↔ Android, vrai téléphone, photo et scan
 sur Safari iPhone, parcours d'un compte vendeur.
+
+## Sécurité et parcours vendeur (20 décembre 2026)
+
+Un vendeur lisait par l'API les prix d'achat et les bénéfices, même cachés à
+l'écran (vérifié avec un compte fictif). Corrigé en deux temps :
+
+1. `202612200002` ajoute des vues `vendeur_*` sans coûts et deux fonctions de
+   vente et de clôture où le serveur calcule les bénéfices. Elle empêche aussi
+   un vendeur de rouvrir une journée, et trace tout recomptage. Compatible avec
+   les téléphones déjà installés.
+2. `supabase/verrous/202612200003…` ferme les tables aux vendeurs. Conditions
+   d'application dans `supabase/verrous/README.md`.
+
+Le web et la synchro Android choisissent la source par `tableSelonRole()`. Les
+deux fichiers sont appliqués **sur staging seulement**. Un vendeur resté sur
+une ancienne app Android staging ne peut donc plus y travailler.
+
+Corrigé aussi : écran blanc après le remplacement du mot de passe provisoire.
+
+Parcours vendeur vérifié dans Chrome sur staging : première connexion, vente,
+journal, caisse, clôture, stock ; aucun coût reçu par le navigateur.
+
+**Reste :** la synchro vendeur sur un vrai Android (les fonctions ont été
+appelées directement, pas depuis l'app) ; `dossiers_commandes.cout_matiere`,
+encore lisible par un vendeur en mode commandes.
+
+## À faire plus tard : refaire le design, ensemble
+
+Décision d'Ulrich, le 20 décembre 2026 : l'interface web fait trop « généré par
+IA ». Le design sera refait à deux, après les fonctions et la sécurité. Ne pas
+lancer de refonte seul : partir de ses choix et de ses exemples.

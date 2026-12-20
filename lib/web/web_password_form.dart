@@ -12,6 +12,16 @@ import 'web_theme.dart';
 bool motDePasseProvisoireAChanger(Map<String, dynamic>? metadonnees) =>
     metadonnees?['must_change_password'] == true;
 
+/// Ferme le formulaire s'il est dans une feuille ou une boîte de dialogue.
+///
+/// À la première connexion d'un vendeur il EST la page : la fermer laissait un
+/// écran blanc. L'écran principal change alors de lui-même, dès que le compte
+/// ne porte plus le marqueur de mot de passe provisoire.
+void fermerFormulaireMotDePasse(BuildContext context) {
+  if (ModalRoute.of(context)?.isFirst ?? true) return;
+  Navigator.of(context).pop(true);
+}
+
 class WebPasswordForm extends StatefulWidget {
   const WebPasswordForm({super.key});
 
@@ -62,7 +72,7 @@ class _WebPasswordFormState extends State<WebPasswordForm> {
         password: nouveau,
         data: const {'must_change_password': false},
       ));
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) fermerFormulaireMotDePasse(context);
     } catch (e) {
       if (mounted) setState(() => _erreur = e is ArgumentError
           ? '${e.message}' : 'Changement non confirmé. Vérifie le mot de passe actuel et Internet.');

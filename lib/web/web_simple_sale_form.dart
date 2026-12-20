@@ -183,7 +183,7 @@ class _WebSimpleSaleFormState extends State<WebSimpleSaleForm> {
     } catch (erreur) {
       try {
         final dejaCree = await client
-            .from('sales')
+            .from('vendeur_sales')
             .select('id')
             .eq('id', _saleId)
             .eq('shop_id', widget.shopId)
