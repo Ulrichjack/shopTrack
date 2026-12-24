@@ -155,4 +155,29 @@ void main() {
       expect(nombre, 0);
     });
   });
+
+  group('gainDuMois', () {
+    const ecarts = EcartsDeCaisse(manques: 2200, surplus: 200, journeesComptees: 20);
+
+    test('ventes − coût − dépenses, puis les écarts de caisse', () {
+      final gain = gainDuMois(
+        totalVentes: 452550, beneficeBrut: 92450, depenses: 20500, ecarts: ecarts)!;
+      expect(gain.coutProduits, 360100);
+      expect(gain.ecarts, -2000);
+      expect(gain.gagne, 69950);
+    });
+
+    test('un mois à perte donne un gain négatif, pas zéro', () {
+      final gain = gainDuMois(
+        totalVentes: 10000, beneficeBrut: 2000, depenses: 5000,
+        ecarts: const EcartsDeCaisse(manques: 0, surplus: 0, journeesComptees: 0))!;
+      expect(gain.gagne, -3000);
+    });
+
+    test('coût inconnu : aucun gain annoncé', () {
+      expect(gainDuMois(
+        totalVentes: 10000, beneficeBrut: null, depenses: 0, ecarts: ecarts), isNull);
+    });
+  });
 }
+

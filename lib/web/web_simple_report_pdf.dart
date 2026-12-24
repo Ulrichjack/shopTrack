@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../core/utils/pdf_theme.dart';
+import 'web_environnement.dart';
 import 'web_bilan_data.dart';
 import 'web_bilan_detail.dart';
 
@@ -60,6 +61,21 @@ Future<Uint8List> construireBilanSimpleWebPdf({
 
   final tranches = bilan.ventesParTranche;
   final ecarts = ecartsDeCaisse(bilan.clotures);
+  final gain = gainDuMois(
+    totalVentes: bilan.totalVentes,
+    beneficeBrut: bilan.beneficeBrutVentes,
+    depenses: bilan.depenses,
+    ecarts: ecarts,
+  );
+  // Tiret ASCII : la police embarquée n'a pas le signe moins typographique.
+  String signe(int v) => v < 0 ? '- ${fcfa(-v)}' : '+ ${fcfa(v)}';
+  pw.Widget detailGain(String titre, String valeur) => pw.Padding(
+    padding: const pw.EdgeInsets.only(top: 3),
+    child: pw.Row(children: [
+      pw.Expanded(child: pw.Text(titre, style: const pw.TextStyle(fontSize: 10))),
+      pw.Text(valeur, style: const pw.TextStyle(fontSize: 10)),
+    ]),
+  );
 
   document.addPage(
     pw.MultiPage(
@@ -92,7 +108,46 @@ Future<Uint8List> construireBilanSimpleWebPdf({
         ),
         pw.Text(nomBoutique),
         pw.Text(DateFormat('MMMM yyyy', 'fr_FR').format(mois)),
-        pw.SizedBox(height: 25),
+        pw.SizedBox(height: 18),
+        // La réponse d'abord : tout le reste du document la justifie.
+        if (gain != null)
+          pw.Container(
+            padding: const pw.EdgeInsets.all(14),
+            decoration: pw.BoxDecoration(
+              color: PdfColor.fromHex(gain.gagne < 0 ? '#FDECEA' : '#EAF3DE'),
+              borderRadius: pw.BorderRadius.circular(8),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  gain.gagne < 0 ? 'Ce mois, tu as perdu' : 'Ce mois, tu as gagné',
+                  style: const pw.TextStyle(fontSize: 12),
+                ),
+                pw.Text(
+                  fcfa(gain.gagne.abs()),
+                  style: pw.TextStyle(
+                    fontSize: 26,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColor.fromHex(gain.gagne < 0 ? '#D32F2F' : '#27500A'),
+                  ),
+                ),
+                pw.SizedBox(height: 6),
+                detailGain('Ventes', fcfa(gain.ventes)),
+                detailGain('Coût des produits vendus', '- ${fcfa(gain.coutProduits)}'),
+                detailGain('Dépenses', '- ${fcfa(gain.depenses)}'),
+                detailGain('Écarts de caisse',
+                    gain.ecarts == 0 ? '0 FCFA' : signe(gain.ecarts)),
+                if (bilan.journeesNonCloturees > 0)
+                  pw.Text(
+                    '${bilan.journeesNonCloturees} journée(s) non clôturée(s) : '
+                    'leur caisse n’a pas été comptée.',
+                    style: const pw.TextStyle(fontSize: 9),
+                  ),
+              ],
+            ),
+          ),
+        pw.SizedBox(height: 18),
         pw.Divider(),
         ligne('Ventes enregistrées', '${bilan.nombreVentes}'),
         ligne('Chiffre d’affaires', fcfa(bilan.totalVentes)),
@@ -191,7 +246,7 @@ Future<Uint8List> construireBilanSimpleWebPdf({
             style: const pw.TextStyle(fontSize: 9),
           ),
         pw.Text(
-          'Montants synchronisés avec le serveur de test.',
+          'Montants synchronisés avec le serveur$deTest.',
           style: const pw.TextStyle(fontSize: 9),
         ),
         if (bilan.beneficeBrutVentes == null)

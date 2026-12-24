@@ -1,5 +1,16 @@
 # Web de test — première étape
 
+> **Depuis le 24/12/2026, deux sites** (même code, choix à la construction via
+> `SHOPTRACK_WEB_BACKEND`, voir `lib/web/web_environnement.dart`) :
+>
+> | Site | Base | Construire | Dossier → projet Vercel |
+> |---|---|---|---|
+> | https://shoptrack-test.vercel.app | staging | `scripts/construire_staging_web.sh` | `build/web` → `shoptrack-test` |
+> | https://shoptrack-web.vercel.app | **production** | `scripts/construire_production_web.sh` | `build/web-production` → `shoptrack-web` |
+>
+> Publier : `vercel --prod --yes` depuis le dossier. Le site de production n'a
+> aucune mention « TEST ». Le texte ci-dessous décrit l'étape de test d'origine.
+
 Le premier frontend Flutter Web est dans `lib/web/` et se construit avec
 `bash scripts/construire_staging_web.sh`. Il utilise **uniquement** le projet
 Supabase staging `bjrmapcwfzrrvutozyfx`. Les trois boutiques de validation
@@ -427,3 +438,26 @@ quel ; on choisit ensuite selon ses retours. Ne rien lancer avant.
 4. **Produits les plus vendus en tête** de la nouvelle vente.
 5. **Reçu par WhatsApp** après la vente.
 6. **Crédit client** (ardoise) — chantier plus gros.
+- Stock : le crayon « Modifier » de la liste devient « + Stock » (ajout de
+  stock, plus fréquent ; choix d'Ulrich). Modifier reste dans la fiche.
+- Clôture : l'écart s'affiche pendant la saisie (caisse juste / manque /
+  surplus), comme l'étape 3 de la clôture Android.
+- Bilan (écran et PDF) : en tête, « Ce mois, tu as gagné X F » = ventes −
+  coût des produits − dépenses ± écarts de caisse des journées clôturées
+  (`gainDuMois`). Demande d'Ulrich : le détail sans conclusion ne sert à rien.
+- iPhone : bandeau « Mets ShopTrack sur ton écran d'accueil » sur l'accueil
+  (Safari n'autorise aucun bouton d'installation : on explique le geste).
+  Détection dans `web/index.html`, lue par `web_ecran_accueil*.dart` ; la
+  croix le masque pour de bon (localStorage). Absent sur ordinateur et une
+  fois le site ouvert depuis l'écran d'accueil.
+
+### Mise en production du web (24/12/2026, à la demande d'Ulrich)
+1. Sauvegarde complète de la production (structure, rôles, données dont
+   `auth`), **hors du dépôt** ; lignes recomptées identiques à la base.
+2. `supabase db push` en production : les 8 migrations de `202609300002` à
+   `202612200002`. Le verrou `supabase/verrous/202612200003` n'est **pas**
+   appliqué : il attend que tous les téléphones vendeurs aient la nouvelle app.
+3. `creer-vendeur` redéployée en production (CORS navigateur).
+4. Site des clients publié sur https://shoptrack-web.vercel.app ; vérifié : il
+   ne contacte que `stbfrmodpjnqwzszrxty`, un mauvais mot de passe est refusé.
+

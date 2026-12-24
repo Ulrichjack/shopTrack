@@ -148,3 +148,45 @@ int journeesNonCloturees({
   }
   return joursVendus.difference(joursCloture).length;
 }
+
+/// Ce que le patron a réellement gagné dans le mois, en une phrase.
+///
+/// Le bilan détaillait tout sans jamais conclure (remarque d'Ulrich) : un
+/// patron veut d'abord « combien j'ai gagné ». On part du bénéfice des ventes,
+/// on retire les dépenses, puis on applique les écarts de caisse : un manque
+/// compté est de l'argent réellement perdu, un surplus de l'argent en plus.
+/// L'argent seulement déplacé (banque, retrait du patron) n'est pas une perte.
+class GainDuMois {
+  const GainDuMois({
+    required this.ventes,
+    required this.coutProduits,
+    required this.depenses,
+    required this.ecarts,
+  });
+
+  final int ventes;
+  final int coutProduits;
+  final int depenses;
+
+  /// Surplus moins manques, sur les seules journées clôturées.
+  final int ecarts;
+
+  int get gagne => ventes - coutProduits - depenses + ecarts;
+}
+
+/// `null` quand le coût d'achat est inconnu : afficher un gain faux serait
+/// pire que n'en afficher aucun.
+GainDuMois? gainDuMois({
+  required int totalVentes,
+  required int? beneficeBrut,
+  required int depenses,
+  required EcartsDeCaisse ecarts,
+}) {
+  if (beneficeBrut == null) return null;
+  return GainDuMois(
+    ventes: totalVentes,
+    coutProduits: totalVentes - beneficeBrut,
+    depenses: depenses,
+    ecarts: ecarts.total,
+  );
+}

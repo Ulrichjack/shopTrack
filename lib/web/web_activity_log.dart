@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'web_cameroun_time.dart';
+import 'web_environnement.dart';
 import 'web_theme.dart';
 
 /// Historique d'audit du web : qui a fait quoi dans cette boutique.
@@ -312,7 +313,7 @@ class _WebActivityLogPageState extends State<WebActivityLogPage> {
                     const SizedBox(height: 4),
                     const Text(
                       'Ventes, caisse, stock et clôtures synchronisés avec le '
-                      'serveur de test.',
+                      'serveur$deTest.',
                       style: TextStyle(color: WebPalette.muted, fontSize: 13),
                     ),
                   ],

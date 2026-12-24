@@ -32,6 +32,23 @@
 
   <title>ShopTrack TEST — Ma boutique</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    // Lu par lib/web/web_ecran_accueil_js.dart. iPadOS se présente comme un
+    // Mac : on le reconnaît à l'écran tactile.
+    window.shoptrackProposerEcranAccueil = function () {
+      try {
+        var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var installe = window.navigator.standalone === true ||
+          window.matchMedia('(display-mode: standalone)').matches;
+        return ios && !installe &&
+          localStorage.getItem('shoptrack_ecran_accueil') !== 'masque';
+      } catch (e) { return false; }
+    };
+    window.shoptrackMasquerEcranAccueil = function () {
+      try { localStorage.setItem('shoptrack_ecran_accueil', 'masque'); } catch (e) {}
+    };
+  </script>
 </head>
 <body>
   <!--

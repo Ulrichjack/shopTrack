@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../features/products/presentation/screens/barcode_scanner_screen.dart';
+import 'web_environnement.dart';
 import 'web_product_photo_upload.dart';
 
 /// Création en ligne : le succès n'est annoncé qu'après confirmation serveur.
@@ -163,7 +164,7 @@ class _WebProductFormState extends State<WebProductForm> {
           const SizedBox(height: 6),
           Text(
             widget.stockInitialAutorise
-                ? 'Le produit apparaîtra aussi sur ShopTrack TEST Android après synchronisation.'
+                ? 'Le produit apparaîtra aussi sur $nomAppWeb Android après synchronisation.'
                 : 'Le stock sera initialisé dans le module de ta boutique.',
           ),
           const SizedBox(height: 20),

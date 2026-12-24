@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -90,6 +91,48 @@ class _WebCashClosingFormState extends State<WebCashClosingForm> {
     }
   }
 
+  /// L'écart s'affiche pendant la saisie, comme l'étape 3 de la clôture
+  /// Android : on voit le manque AVANT de l'enregistrer.
+  Widget _ecartEnDirect() {
+    final compte = int.tryParse(_montant.text.trim());
+    if (compte == null) return const SizedBox.shrink();
+    final ecart = compte - widget.soldeCalcule;
+    final (texte, couleur, icone) = ecart == 0
+        ? ('Caisse juste', const Color(0xFF2E7D32), Icons.check_circle)
+        : ecart < 0
+        ? ('Il manque de l’argent', const Color(0xFFE65100), Icons.warning_amber)
+        : ('Surplus en caisse', const Color(0xFF1565C0), Icons.info_outline);
+    final montant = NumberFormat.decimalPattern('fr_FR').format(ecart.abs());
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: couleur.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(icone, color: couleur, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              texte,
+              style: TextStyle(color: couleur, fontWeight: FontWeight.w700),
+            ),
+          ),
+          Text(
+            ecart == 0 ? '0 F' : '${ecart < 0 ? '− ' : '+ '}$montant F',
+            style: TextStyle(
+              color: couleur,
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: EdgeInsets.fromLTRB(24, 20, 24,
@@ -111,8 +154,10 @@ class _WebCashClosingFormState extends State<WebCashClosingForm> {
           autofocus: true,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(labelText: 'Montant compté (FCFA)'),
         ),
+        _ecartEnDirect(),
         const SizedBox(height: 12),
         TextField(
           controller: _note,

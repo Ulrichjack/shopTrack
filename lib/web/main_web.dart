@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/config/supabase_environment.dart';
 import 'web_app.dart';
+import 'web_environnement.dart';
 
 /// Première entrée web : staging uniquement, sans base locale Android.
 Future<void> main() async {
@@ -12,7 +13,7 @@ Future<void> main() async {
   final backend = SupabaseEnvironment.resolve(
     flavor: null,
     isWeb: true,
-    backend: 'staging',
+    backend: webBackend,
     stagingAnonKey: const String.fromEnvironment('SHOPTRACK_STAGING_ANON_KEY'),
   );
   await Supabase.initialize(url: backend.url, publishableKey: backend.anonKey);

@@ -16,6 +16,9 @@ import '../features/products/presentation/screens/barcode_scanner_screen.dart';
 import 'web_product_form.dart';
 import 'web_activity_log.dart';
 import 'web_bilan_data.dart';
+import 'web_bilan_detail.dart';
+import 'web_ecran_accueil.dart';
+import 'web_environnement.dart';
 import 'web_bilan_sections.dart';
 import 'web_cash_data.dart';
 import 'web_cash_form.dart';
@@ -59,7 +62,7 @@ class ShopTrackWebApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'ShopTrack TEST — Web',
+    title: nomAppWeb,
     debugShowCheckedModeBanner: false,
     theme: webTheme(),
     home: const _WebAccueil(),
@@ -94,6 +97,7 @@ class _WebAccueilState extends State<_WebAccueil> {
   WebPage _page = WebPage.accueil;
   _BoutiqueWeb? _boutique;
   bool _stockInitialAutorise = true;
+  bool _proposerEcranAccueil = proposerAjoutEcranAccueil();
   bool _modeInventaire = false;
   bool _modeCycles = false;
 
@@ -244,7 +248,7 @@ class _WebAccueilState extends State<_WebAccueil> {
       if (utilisateur == null || reponse.session == null) {
         throw StateError(
           'Le compte attend une confirmation email. '
-          'La configuration du projet de test doit être corrigée.',
+          'La configuration du projet$deTest doit être corrigée.',
         );
       }
       compteCree = true;
@@ -269,7 +273,7 @@ class _WebAccueilState extends State<_WebAccueil> {
         setState(
           () => _erreur = compteCree
               ? 'Compte créé, mais la boutique n’a pas été ouverte. '
-                    'Ne recrée pas le compte ; contacte le support de test.'
+                    'Ne recrée pas le compte ; contacte le support$deTest.'
               : erreur is StateError
               ? erreur.message
               : erreur is AuthRetryableFetchException
@@ -1558,7 +1562,7 @@ class _WebAccueilState extends State<_WebAccueil> {
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Le même compte que sur ShopTrack TEST Android.',
+                    'Le même compte que sur $nomAppWeb Android.',
                     style: TextStyle(color: Colors.white, fontSize: 13),
                   ),
                 ),
@@ -1636,8 +1640,8 @@ class _WebAccueilState extends State<_WebAccueil> {
           const SizedBox(height: 8),
           Text(
             _inscription
-                ? 'Crée un compte de test pour retrouver ta boutique sur Android et sur le web.'
-                : 'Utilise ton compte ShopTrack TEST. Internet est requis.',
+                ? 'Crée ton compte pour retrouver ta boutique sur Android et sur le web.'
+                : 'Utilise ton compte $nomAppWeb. Internet est requis.',
           ),
           const SizedBox(height: 24),
           if (_inscription) ...[
@@ -1716,7 +1720,7 @@ class _WebAccueilState extends State<_WebAccueil> {
                 _connexion
                     ? 'Patiente…'
                     : _inscription
-                    ? 'Créer mon compte de test'
+                    ? 'Créer mon compte$deTest'
                     : 'Ouvrir ma boutique',
               ),
             ),
@@ -1732,10 +1736,11 @@ class _WebAccueilState extends State<_WebAccueil> {
             child: Text(
               _inscription
                   ? 'J’ai déjà un compte : me connecter'
-                  : 'Nouveau ici ? Créer mon compte de test',
+                  : 'Nouveau ici ? Créer mon compte$deTest',
             ),
           ),
-          const SizedBox(height: 12),
+          if (!webEnProduction) const SizedBox(height: 12),
+          if (!webEnProduction)
           const Text(
             'Version de test · Utilise uniquement des données fictives.',
             style: TextStyle(color: Color(0xFF5D716C), fontSize: 12),
@@ -1853,7 +1858,7 @@ class _WebAccueilState extends State<_WebAccueil> {
           borderRadius: BorderRadius.circular(5),
         ),
         child: Text(
-          'TEST',
+          webEnProduction ? 'WEB' : 'TEST',
           style: TextStyle(
             color: sombre ? WebPalette.mint : WebPalette.pine,
             fontSize: 10,
@@ -1901,7 +1906,7 @@ class _WebAccueilState extends State<_WebAccueil> {
         const Divider(color: Color(0xFF315057)),
         const SizedBox(height: 14),
         const Text(
-          'La même boutique sur Android et sur le web de test.',
+          'La même boutique sur Android et sur le web$deTest.',
           style: TextStyle(color: Color(0xFFA9C3BE), fontSize: 12, height: 1.5),
         ),
         const SizedBox(height: 14),
@@ -2151,6 +2156,7 @@ class _WebAccueilState extends State<_WebAccueil> {
     return ListView(
       padding: _margesPage(large),
       children: [
+        if (_proposerEcranAccueil) _bandeauEcranAccueil(),
         Row(
           children: [
             Text('Aujourd’hui', style: Theme.of(context).textTheme.headlineMedium),
@@ -2705,6 +2711,121 @@ class _WebAccueilState extends State<_WebAccueil> {
     );
   }
 
+  /// Sur iPhone, le seul moyen d'avoir ShopTrack comme une app : le geste
+  /// Safari, qu'aucun site ne peut faire à la place de l'utilisateur.
+  Widget _bandeauEcranAccueil() => Container(
+    margin: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.fromLTRB(14, 10, 4, 12),
+    decoration: BoxDecoration(
+      color: WebPalette.mint,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 2),
+          child: Icon(Icons.add_to_home_screen, color: WebPalette.pineDark),
+        ),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Mets ShopTrack sur ton écran d’accueil',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: WebPalette.pineDark,
+                ),
+              ),
+              SizedBox(height: 4),
+              Text(
+                'Touche Partager (le carré avec une flèche vers le haut), '
+                'puis « Sur l’écran d’accueil » (Add to Home Screen). '
+                'Tu ne le vois pas ? Touche d’abord « Plus » (View More).',
+                style: TextStyle(fontSize: 13, color: WebPalette.ink),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Ne plus afficher',
+          visualDensity: VisualDensity.compact,
+          onPressed: () {
+            masquerAjoutEcranAccueil();
+            setState(() => _proposerEcranAccueil = false);
+          },
+          icon: const Icon(Icons.close, size: 20, color: WebPalette.muted),
+        ),
+      ],
+    ),
+  );
+
+  /// La réponse que le patron cherche en ouvrant le bilan, avant le détail.
+  Widget _carteGagne(WebBilanData bilan) {
+    final gain = gainDuMois(
+      totalVentes: bilan.totalVentes,
+      beneficeBrut: bilan.beneficeBrutVentes,
+      depenses: bilan.depenses,
+      ecarts: ecartsDeCaisse(bilan.clotures),
+    );
+    if (gain == null) return const SizedBox.shrink();
+    final perte = gain.gagne < 0;
+    final encre = perte ? WebPalette.danger : const Color(0xFF27500A);
+    String signe(int v) => v < 0 ? '− ${_fcfaCourt(-v)}' : '+ ${_fcfaCourt(v)}';
+    Widget detail(String libelle, String valeur) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(libelle,
+                style: const TextStyle(color: WebPalette.muted, fontSize: 13)),
+          ),
+          Text(valeur,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      decoration: BoxDecoration(
+        color: perte ? const Color(0xFFFDECEA) : const Color(0xFFEAF3DE),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            perte ? 'Ce mois, tu as perdu' : 'Ce mois, tu as gagné',
+            style: TextStyle(color: encre, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _fcfaCourt(gain.gagne.abs()),
+            style: TextStyle(
+                color: encre, fontSize: 30, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          detail('Ventes', _fcfaCourt(gain.ventes)),
+          detail('Coût des produits vendus', '− ${_fcfaCourt(gain.coutProduits)}'),
+          detail('Dépenses', '− ${_fcfaCourt(gain.depenses)}'),
+          detail('Écarts de caisse', gain.ecarts == 0 ? '0 F' : signe(gain.ecarts)),
+          if (bilan.journeesNonCloturees > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '${bilan.journeesNonCloturees} journée(s) non clôturée(s) : '
+                'leur caisse n’a pas été comptée.',
+                style: const TextStyle(color: WebPalette.muted, fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _pageBilan(bool large) {
     final bilan = _bilan;
     final maintenant = dateCamerounMaintenant();
@@ -2804,6 +2925,7 @@ class _WebAccueilState extends State<_WebAccueil> {
           Text(_bilanErreur!, style: const TextStyle(color: WebPalette.danger)),
         ],
         if (bilan != null) ...[
+          if (avecCaisse && !_modeInventaire) _carteGagne(bilan),
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3479,6 +3601,7 @@ class _WebAccueilState extends State<_WebAccueil> {
                         ? _marque(sombre: true)
                         : _selecteurBoutique(),
                   ),
+                  if (!webEnProduction)
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 6),
                     child: Text(
@@ -3763,6 +3886,7 @@ class _WebAccueilState extends State<_WebAccueil> {
                   children: [
                     Text(
                       nom,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
@@ -3793,7 +3917,27 @@ class _WebAccueilState extends State<_WebAccueil> {
                   color: rupture ? WebPalette.muted : WebPalette.pine,
                 ),
               ),
-              if (_boutique?.role == 'owner')
+              // Ajouter du stock revient plus souvent que modifier la fiche
+              // (choix d'Ulrich) : la modification reste dans la fiche.
+              if (_boutique?.role == 'owner' && _caisseAccessible)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8, right: 4),
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _ouvrirRechargeProduit(produit),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      backgroundColor: WebPalette.mint,
+                      foregroundColor: WebPalette.pineDark,
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(
+                      'Stock',
+                      semanticsLabel: 'Ajouter du stock à $nom',
+                    ),
+                  ),
+                )
+              else if (_boutique?.role == 'owner')
                 IconButton(
                   tooltip: 'Modifier $nom',
                   onPressed: () => _ouvrirModificationProduit(produit),
