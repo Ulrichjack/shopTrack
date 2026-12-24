@@ -119,20 +119,13 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen>
     await _safeStop();
     await HapticFeedback.mediumImpact();
 
-    if (mounted) {
-      setState(() {
-        _detectedCode = code;
-        _handlingDetection = false;
-      });
-    }
-  }
-
-  Future<void> _scanAgain() async {
-    setState(() {
-      _detectedCode = null;
-      _handlingDetection = false;
-    });
-    await _safeStart();
+    if (!mounted) return;
+    // Plus de bouton « Valider » (choix d'Ulrich) : l'écran suivant sert de
+    // vérification (panneau du produit à la vente, champ modifiable dans la
+    // fiche). Le cadre passe au vert un instant, puis on rend le code.
+    setState(() => _detectedCode = code);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (mounted) Navigator.of(context).pop(code);
   }
 
   Future<void> _switchCamera() async {
@@ -358,56 +351,6 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen>
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   backgroundColor: Colors.black54,
-                ),
-              ),
-            ),
-          if (_detectedCode != null)
-            Positioned(
-              bottom: 40,
-              left: 20,
-              right: 20,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Code détecté',
-                        style: TextStyle(color: Colors.grey),
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        _detectedCode!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _scanAgain,
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('Reprendre'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () =>
-                                  Navigator.of(context).pop(_detectedCode),
-                              icon: const Icon(Icons.check_circle),
-                              label: const Text('Valider'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
