@@ -461,3 +461,18 @@ quel ; on choisit ensuite selon ses retours. Ne rien lancer avant.
 4. Site des clients publié sur https://shoptrack-web.vercel.app ; vérifié : il
    ne contacte que `stbfrmodpjnqwzszrxty`, un mauvais mot de passe est refusé.
 
+
+## À faire, relevé le 24/12/2026 (non corrigé)
+- **Trouver un nom** pour l'app (demande d'Ulrich) : « ShopTrack » reste
+  provisoire. Le nom choisi devra être reporté partout : titres du web
+  (`nomAppWeb`, `web/index.html`, `web/manifest.json`), adresse Vercel, app
+  Android, mode d'emploi.
+- ~~Scanner muet une fois l'app ajoutée à l'écran d'accueil de l'iPhone~~
+  **corrigé le 24/12** : la caméra s'allumait mais rien n'était lu (retour
+  d'Ulrich) ; la vidéo de `mobile_scanner` 7.4.0 n'a pas `playsinline`, exigé
+  par iOS hors navigateur. `web/index.html` pose `playsinline` et `muted` sur
+  toute vidéo juste avant sa lecture. Vérifié dans Chrome (fausse caméra) :
+  attribut présent, vidéo qui joue. Reste à confirmer sur l'iPhone.
+- ~~Logo Flutter~~ **corrigé le 24/12** : icônes et favicon refaits depuis
+  `assets/logo.png` ; `icons/apple-touch-icon.png` plein cadre (180 px) pour
+  l'écran d'accueil iPhone.
