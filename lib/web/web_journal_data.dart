@@ -11,6 +11,7 @@ class WebJournalEntry {
     required this.montant,
     required this.estVente,
     required this.details,
+    this.sortie = false,
   });
 
   final String id;
@@ -19,6 +20,9 @@ class WebJournalEntry {
   final int montant;
   final bool estVente;
   final List<String> details;
+
+  /// Argent qui QUITTE le tiroir : affiché « − montant », en rouge.
+  final bool sortie;
 }
 
 class WebJournalDay {
@@ -84,6 +88,9 @@ Future<WebJournalDay> chargerJournalWeb(
         },
         montant: ((mouvement['amount'] as num?) ?? 0).round(),
         estVente: false,
+        sortie:
+            mouvement['type'] == 'withdrawal' ||
+            mouvement['type'] == 'adjustment_out',
         details: [
           if ((mouvement['category'] as String?)?.isNotEmpty == true)
             mouvement['category'] as String,

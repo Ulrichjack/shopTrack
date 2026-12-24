@@ -401,3 +401,29 @@ Vérifié dans Chrome à 390×844 sur staging (vente de bout en bout comprise).
 **Pas encore vu sur un vrai iPhone.** Écrans d'administration (réglages,
 bilan, employés) : seulement les nouvelles couleurs. Ne pas les refondre sans
 Ulrich.
+
+### Corrections du 24/12 après le test d'Ulrich
+
+- Sorties toujours « − montant » en rouge (journal, accueil, caisse, bilan).
+- « Réglages de la boutique » retiré du web : il reste en mode simple, le
+  changement de mode se fait sur Android.
+- Bilan : semaines calculées sur les ventes (`ventesParSemaineDepuisVentes`),
+  plus sur les seules clôtures : une journée ouverte comptait zéro.
+- Création d'un vendeur depuis le web : la fonction `creer-vendeur` refusait
+  les en-têtes du navigateur (CORS), le web affichait « Vérifie Internet ».
+  Corrigée et redéployée **sur staging seulement**. À redéployer en production
+  avant d'y ouvrir le web. Le web affiche maintenant le vrai refus du serveur.
+
+## Idées notées, à reprendre APRÈS le retour du premier client
+
+Décision d'Ulrich (24/12/2026) : le client utilise d'abord le mode simple tel
+quel ; on choisit ensuite selon ses retours. Ne rien lancer avant.
+
+1. **Espèces ou Mobile Money** à la confirmation : aujourd'hui toute vente
+   compte comme de l'argent dans le tiroir, donc une vente payée par MoMo
+   fausse la caisse calculée et crée un faux manque à la clôture.
+2. **Rendu de monnaie** : « Reçu du client » → « À rendre ».
+3. **Scan en continu** (façon Aldi) : la caméra reste ouverte, un bip = +1.
+4. **Produits les plus vendus en tête** de la nouvelle vente.
+5. **Reçu par WhatsApp** après la vente.
+6. **Crédit client** (ardoise) — chantier plus gros.

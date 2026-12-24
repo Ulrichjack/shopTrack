@@ -22,6 +22,7 @@ class WebBilanData {
     this.deplacements = 0,
     this.clotures = const [],
     this.journeesNonCloturees = 0,
+    this.ventesParTranche = const [0, 0, 0, 0],
   });
 
   final int nombreVentes;
@@ -37,6 +38,9 @@ class WebBilanData {
   final int depenses;
   final int deplacements;
   final List<Map<String, dynamic>> clotures;
+
+  /// Les quatre tranches du mois, voir [ventesParSemaineDepuisVentes].
+  final List<int> ventesParTranche;
 
   /// Journées à ventes dont le tiroir n'a jamais été compté. Voir
   /// `journeesNonCloturees()` : le total du mois reste exact sur les entrées.
@@ -180,6 +184,7 @@ Future<WebBilanData> chargerBilanWeb(
         .where((m) => categoriesSansImpactSurLeBenefice.contains(m['category']))
         .fold<int>(0, (total, m) => total + ((m['amount'] as num?)?.round() ?? 0)),
     clotures: clotures,
+    ventesParTranche: ventesParSemaineDepuisVentes(ventes),
     journeesNonCloturees: journeesNonCloturees(
       ventes: ventes,
       clotures: clotures,

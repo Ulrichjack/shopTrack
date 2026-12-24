@@ -1907,12 +1907,6 @@ class _WebAccueilState extends State<_WebAccueil> {
         const SizedBox(height: 14),
         if (_boutique?.role == 'owner') ...[
           TextButton.icon(
-            onPressed: _ouvrirReglagesBoutique,
-            icon: const Icon(Icons.tune_outlined, size: 18),
-            label: const Text('Réglages de la boutique'),
-            style: TextButton.styleFrom(foregroundColor: Colors.white70),
-          ),
-          TextButton.icon(
             onPressed: _ouvrirJournalAudit,
             icon: const Icon(Icons.history_outlined, size: 18),
             label: const Text('Historique d’audit'),
@@ -2241,7 +2235,7 @@ class _WebAccueilState extends State<_WebAccueil> {
               Expanded(
                 child: _petiteCarte(
                   'Sorties',
-                  _fcfaCourt(caisse.totaux.totalWithdrawals),
+                  '− ${_fcfaCourt(caisse.totaux.totalWithdrawals)}',
                   Icons.money_off,
                   WebPalette.dangerSoft,
                   onTap: caisse.clotureAujourdhui
@@ -2346,6 +2340,47 @@ class _WebAccueilState extends State<_WebAccueil> {
       ],
     );
   }
+
+  Widget _carteBilan(
+    String titre,
+    String valeur,
+    String detail, {
+    required Color fond,
+    required Color encre,
+  }) => Container(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    decoration: BoxDecoration(
+      color: fond,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          titre,
+          style: TextStyle(color: encre, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            valeur,
+            style: TextStyle(
+              color: encre,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail,
+          style: TextStyle(color: encre.withValues(alpha: .75), fontSize: 12),
+        ),
+      ],
+    ),
+  );
 
   Widget _petiteCarte(
     String titre,
@@ -2546,7 +2581,7 @@ class _WebAccueilState extends State<_WebAccueil> {
           _resume([
             (_fcfaCourt(caisse.totaux.totalSales), 'ventes'),
             (_fcfaCourt(caisse.totaux.totalIncoming), 'entrées'),
-            (_fcfaCourt(caisse.totaux.totalWithdrawals), 'sorties'),
+            ('− ${_fcfaCourt(caisse.totaux.totalWithdrawals)}', 'sorties'),
           ]),
           const SizedBox(height: 16),
           if (!caisse.clotureAujourdhui)
@@ -2678,36 +2713,56 @@ class _WebAccueilState extends State<_WebAccueil> {
         _moisBilan.month == maintenant.month;
     String fcfa(num montant) =>
         '${NumberFormat.decimalPattern('fr_FR').format(montant)} FCFA';
+    final avecCaisse = _stockInitialAutorise && !_modeInventaire;
+    // Disposition du bilan Android : le mois dans une bande verte, encaissé
+    // et bénéfice côte à côte, les sorties en rouge, puis semaines, écarts et
+    // jour par jour.
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        large ? 44 : 20,
-        large ? 36 : 25,
-        large ? 44 : 20,
-        40,
-      ),
+      padding: _margesPage(large),
       children: [
-        const Text(
-          'CHIFFRES DE LA BOUTIQUE',
-          style: TextStyle(
-            color: WebPalette.pine,
-            fontSize: 11,
-            letterSpacing: 1.6,
-            fontWeight: FontWeight.w700,
+        _titrePage(
+          'Bilan',
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (bilan != null && avecCaisse)
+                IconButton(
+                  tooltip: 'Exporter le bilan PDF',
+                  onPressed: () async {
+                    try {
+                      await imprimerBilanSimpleWeb(
+                        nomBoutique: _boutique?.nom ?? 'Boutique',
+                        mois: _moisBilan,
+                        bilan: bilan,
+                      );
+                    } catch (_) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Export PDF indisponible sur ce navigateur.',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                ),
+              IconButton(
+                tooltip: 'Actualiser le bilan',
+                onPressed: _boutique == null
+                    ? null
+                    : () => _chargerBilan(_boutique!),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 9),
-        Text('Bilan', style: Theme.of(context).textTheme.headlineLarge),
-        const SizedBox(height: 8),
-        const Text(
-          'Montants enregistrés sur le serveur de test. Les commandes ont leur propre bilan.',
-          style: TextStyle(color: WebPalette.muted),
-        ),
-        const SizedBox(height: 24),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
-            color: WebPalette.ink,
-            borderRadius: BorderRadius.circular(14),
+            color: WebPalette.pine,
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
@@ -2718,12 +2773,14 @@ class _WebAccueilState extends State<_WebAccueil> {
               ),
               Expanded(
                 child: Text(
-                  DateFormat('MMMM yyyy', 'fr').format(_moisBilan),
+                  toBeginningOfSentenceCase(
+                    DateFormat('MMMM yyyy', 'fr').format(_moisBilan),
+                  ),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
-                    fontSize: 17,
+                    fontSize: 16,
                   ),
                 ),
               ),
@@ -2735,109 +2792,96 @@ class _WebAccueilState extends State<_WebAccueil> {
                   color: moisCourant ? Colors.white38 : Colors.white,
                 ),
               ),
-              IconButton(
-                tooltip: 'Actualiser le bilan',
-                onPressed: _boutique == null
-                    ? null
-                    : () => _chargerBilan(_boutique!),
-                icon: const Icon(Icons.refresh, color: Colors.white),
-              ),
             ],
           ),
         ),
         if (_bilanCharge) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           const LinearProgressIndicator(),
         ],
         if (_bilanErreur != null) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Text(_bilanErreur!, style: const TextStyle(color: WebPalette.danger)),
         ],
         if (bilan != null) ...[
-          const SizedBox(height: 25),
-          if (_stockInitialAutorise && !_modeInventaire) ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: () async {
-                  try {
-                    await imprimerBilanSimpleWeb(
-                      nomBoutique: _boutique?.nom ?? 'Boutique',
-                      mois: _moisBilan,
-                      bilan: bilan,
-                    );
-                  } catch (_) {
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Export PDF indisponible sur ce navigateur.')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('Exporter le bilan PDF'),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _carteBilan(
+                  _modeInventaire ? 'Recettes déclarées' : 'Encaissé',
+                  _fcfaCourt(
+                    _modeInventaire ? bilan.totalRecettes : bilan.totalVentes,
+                  ),
+                  _modeInventaire
+                      ? '${bilan.nombreRecettes} journée(s) saisie(s)'
+                      : '${bilan.nombreVentes} vente(s)',
+                  fond: WebPalette.mint,
+                  encre: WebPalette.pineDark,
+                ),
+              ),
+              if (avecCaisse) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _carteBilan(
+                    'Bénéfice net',
+                    bilan.beneficeNetVentes == null
+                        ? '—'
+                        : _fcfaCourt(bilan.beneficeNetVentes!),
+                    bilan.beneficeBrutVentes == null
+                        ? 'coût inconnu'
+                        : 'marge brute ${_fcfaCourt(bilan.beneficeBrutVentes!)}',
+                    fond: const Color(0xFFEAF3DE),
+                    encre: const Color(0xFF27500A),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (avecCaisse) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+              decoration: BoxDecoration(
+                color: WebPalette.paper,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFF5B7B1)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Sorties de caisse ce mois',
+                    style: TextStyle(color: WebPalette.muted, fontSize: 14),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '− ${_fcfaCourt(bilan.depenses + bilan.deplacements)}',
+                    style: const TextStyle(
+                      color: WebPalette.danger,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Dépensé ${_fcfaCourt(bilan.depenses)} · déplacé hors du '
+                    'tiroir ${_fcfaCourt(bilan.deplacements)}',
+                    style: const TextStyle(
+                      color: WebPalette.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
-          ],
-          Text(
-            _modeInventaire ? 'Recettes déclarées' : 'Ventes du mois',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: _modeInventaire
-                ? [
-                    _indicateur(
-                      fcfa(bilan.totalRecettes),
-                      'recettes déclarées',
-                      Icons.payments_outlined,
-                    ),
-                    _indicateur(
-                      '${bilan.nombreRecettes}',
-                      'journées saisies',
-                      Icons.event_note_outlined,
-                    ),
-                  ]
-                : [
-                    _indicateur(
-                      fcfa(bilan.totalVentes),
-                      'ventes enregistrées',
-                      Icons.payments_outlined,
-                    ),
-                    _indicateur(
-                      '${bilan.nombreVentes}',
-                      'ventes',
-                      Icons.receipt_long_outlined,
-                    ),
-                  ],
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Ce total ne représente ni le bénéfice ni le solde de caisse.',
-            style: TextStyle(color: WebPalette.muted, fontSize: 12),
-          ),
-          if (_stockInitialAutorise && !_modeInventaire) ...[
-            const SizedBox(height: 29),
-            Text('Résultat du mois',
-                style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 12),
-            Wrap(spacing: 12, runSpacing: 12, children: [
-              if (bilan.beneficeBrutVentes != null)
-                _indicateur(fcfa(bilan.beneficeBrutVentes!),
-                    'marge brute des ventes', Icons.trending_up_outlined),
-              _indicateur(fcfa(bilan.depenses), 'dépenses de caisse',
-                  Icons.receipt_long_outlined),
-              if (bilan.beneficeNetVentes != null)
-                _indicateur(fcfa(bilan.beneficeNetVentes!),
-                    'bénéfice après dépenses', Icons.account_balance_outlined),
-              _indicateur(fcfa(bilan.deplacements),
-                  'argent déplacé hors du tiroir', Icons.swap_horiz),
-            ]),
             if (bilan.beneficeBrutVentes == null) ...[
               const SizedBox(height: 10),
-              const Text('Certaines ventes n’ont pas de coût connu : le bénéfice est masqué.',
-                  style: TextStyle(color: WebPalette.danger)),
+              const Text(
+                'Certaines ventes n’ont pas de coût connu : le bénéfice est masqué.',
+                style: TextStyle(color: WebPalette.danger),
+              ),
             ],
           ],
           if (_commandesActives) ...[
@@ -2907,7 +2951,7 @@ class _WebAccueilState extends State<_WebAccueil> {
             const SizedBox(height: 30),
             const TitreSection('VENTES PAR SEMAINE'),
             const SizedBox(height: 14),
-            BarresSemaines(clotures: bilan.clotures, fcfa: fcfa),
+            BarresSemaines(tranches: bilan.ventesParTranche, fcfa: fcfa),
             const SizedBox(height: 30),
             const TitreSection('ÉCARTS DE CAISSE'),
             const SizedBox(height: 14),
@@ -2955,13 +2999,19 @@ class _WebAccueilState extends State<_WebAccueil> {
         collapsedShape: const Border(),
         leading: CircleAvatar(
           radius: 18,
-          backgroundColor: entree.estVente ? WebPalette.mint : WebPalette.soft,
+          backgroundColor: entree.sortie
+              ? const Color(0xFFFDECEA)
+              : entree.estVente
+              ? WebPalette.mint
+              : WebPalette.soft,
           child: Icon(
-            entree.estVente
+            entree.sortie
+                ? Icons.north_east
+                : entree.estVente
                 ? Icons.shopping_bag_outlined
                 : Icons.account_balance_wallet_outlined,
             size: 18,
-            color: WebPalette.pine,
+            color: entree.sortie ? WebPalette.danger : WebPalette.pine,
           ),
         ),
         title: Text(
@@ -2973,9 +3023,11 @@ class _WebAccueilState extends State<_WebAccueil> {
           style: const TextStyle(color: WebPalette.muted, fontSize: 12),
         ),
         trailing: Text(
-          _fcfaCourt(entree.montant),
-          style: const TextStyle(
-            color: WebPalette.ink,
+          entree.sortie
+              ? '− ${_fcfaCourt(entree.montant)}'
+              : _fcfaCourt(entree.montant),
+          style: TextStyle(
+            color: entree.sortie ? WebPalette.danger : WebPalette.ink,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -3451,10 +3503,9 @@ class _WebAccueilState extends State<_WebAccueil> {
                     },
                     itemBuilder: (_) => [
                       if (_boutique?.role == 'owner') ...[
-                        const PopupMenuItem(
-                          value: 'reglages',
-                          child: Text('Réglages de la boutique'),
-                        ),
+                        // Pas de « Réglages de la boutique » : le web reste
+                        // en mode simple (décision d'Ulrich, 24/12/2026).
+                        // Changer de mode se fait sur Android.
                         const PopupMenuItem(
                           value: 'audit',
                           child: Text('Historique d’audit'),

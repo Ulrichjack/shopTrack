@@ -19,9 +19,15 @@
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
+// Le navigateur demande la permission avant d'appeler (CORS) et envoie aussi
+// `apikey` et `x-client-info` : sans eux dans la liste, le web recevait un
+// refus et affichait « Vérifie Internet ». Android ne fait pas cette demande,
+// c'est pourquoi la création y marchait.
 const enTetes = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Content-Type': 'application/json',
 };
 

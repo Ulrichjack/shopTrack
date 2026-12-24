@@ -67,16 +67,15 @@ class LigneChiffre extends StatelessWidget {
 class BarresSemaines extends StatelessWidget {
   const BarresSemaines({
     super.key,
-    required this.clotures,
+    required this.tranches,
     required this.fcfa,
   });
 
-  final List<Map<String, dynamic>> clotures;
+  final List<int> tranches;
   final FormateurMontant fcfa;
 
   @override
   Widget build(BuildContext context) {
-    final tranches = ventesParSemaine(clotures);
     final maximum = tranches.fold<int>(0, (a, b) => b > a ? b : a);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -112,7 +111,7 @@ class BarresSemaines extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: maximum == 0 ? 0 : tranches[i] / maximum,
                     minHeight: 9,
-                    backgroundColor: const Color(0xFFE2EAE7),
+                    backgroundColor: WebPalette.line,
                     valueColor: const AlwaysStoppedAnimation(WebPalette.pine),
                   ),
                 ),
@@ -143,7 +142,7 @@ class BlocEcartsDeCaisse extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2EAE7)),
+        border: Border.all(color: WebPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -189,13 +188,13 @@ class TableauParJour extends StatelessWidget {
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFFE2EAE7)),
+      border: Border.all(color: WebPalette.line),
     ),
     child: SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: DataTable(
         columnSpacing: 22,
-        headingRowColor: WidgetStateProperty.all(const Color(0xFFF2F6F4)),
+        headingRowColor: WidgetStateProperty.all(WebPalette.canvas),
         columns: const [
           DataColumn(label: Text('Jour')),
           DataColumn(label: Text('Ventes')),
@@ -303,7 +302,7 @@ class CarteCloture extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2EAE7)),
+        border: Border.all(color: WebPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

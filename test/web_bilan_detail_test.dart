@@ -36,6 +36,27 @@ void main() {
     });
   });
 
+  group('ventesParSemaineDepuisVentes', () {
+    test('une journée pas encore clôturée compte quand même', () {
+      final tranches = ventesParSemaineDepuisVentes([
+        {'created_at': '2026-12-24T13:00:00Z', 'total_amount': 1200},
+        {'created_at': '2026-12-02T09:00:00Z', 'total_amount': 500},
+      ]);
+      expect(tranches, [500, 0, 0, 1200]);
+    });
+
+    test('jour du Cameroun : 23h30 UTC le 7 tombe le 8 à Douala', () {
+      final tranches = ventesParSemaineDepuisVentes([
+        {'created_at': '2026-12-07T23:30:00Z', 'total_amount': 100},
+      ]);
+      expect(tranches, [0, 100, 0, 0]);
+    });
+
+    test('aucune vente : quatre tranches à zéro', () {
+      expect(ventesParSemaineDepuisVentes(const []), [0, 0, 0, 0]);
+    });
+  });
+
   group('jourDeCloture', () {
     test('ne décale pas la date, quel que soit le fuseau du navigateur', () {
       final jour = jourDeCloture(cloture('2026-11-01'));

@@ -114,6 +114,14 @@ class _WebEmployeesPageState extends State<WebEmployeesPage> {
                       corps['compteExistant'] == true
                           ? 'Compte existant rattaché à la boutique.'
                           : 'Vendeur créé. Il devra changer son mot de passe.');
+                } on FunctionException catch (e) {
+                  // Un refus du serveur (numéro déjà pris, mot de passe trop
+                  // court…) n'est pas une panne d'Internet : dire pourquoi.
+                  final details = e.details;
+                  if (dialogue.mounted) changer(() => erreur =
+                      details is Map && details['erreur'] != null
+                          ? '${details['erreur']}'
+                          : 'Création refusée par le serveur (${e.status}).');
                 } catch (e) {
                   if (dialogue.mounted) changer(() => erreur = e is StateError
                       ? e.message : 'Création non confirmée. Vérifie Internet.');

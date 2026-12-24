@@ -53,6 +53,23 @@ List<int> ventesParSemaine(List<Map<String, dynamic>> clotures) {
   return tranches;
 }
 
+/// Ventes par tranche, calculées sur les VENTES elles-mêmes, jour du Cameroun.
+///
+/// Sur les clôtures seules, une journée pas encore clôturée comptait zéro :
+/// le bilan annonçait « Encaissé : 28 000 F » au-dessus de quatre semaines à
+/// 0. Les ventes donnent le même chiffre une fois la journée close, et le bon
+/// chiffre avant.
+List<int> ventesParSemaineDepuisVentes(List<Map<String, dynamic>> ventes) {
+  final tranches = [0, 0, 0, 0];
+  for (final vente in ventes) {
+    final brut = vente['created_at'] as String?;
+    if (brut == null) continue;
+    final jour = heureCameroun(DateTime.parse(brut)).day;
+    tranches[_trancheDuJour(jour)] += _entier(vente['total_amount']);
+  }
+  return tranches;
+}
+
 /// Manques et surplus du mois.
 ///
 /// Une journée clôturée sans comptage physique n'a pas d'écart : `cash_gap`

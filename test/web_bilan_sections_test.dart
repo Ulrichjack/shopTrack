@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:shoptrack/web/web_bilan_detail.dart';
 import 'package:shoptrack/web/web_bilan_sections.dart';
 
 /// Rendu réel des sections chiffrées, sur le gabarit le plus hostile du
@@ -75,7 +76,7 @@ void main() {
   testWidgets('les barres par semaine tiennent sur un petit écran', (
     tester,
   ) async {
-    await rendre(tester, BarresSemaines(clotures: clotures, fcfa: fcfa));
+    await rendre(tester, BarresSemaines(tranches: ventesParSemaine(clotures), fcfa: fcfa));
     expect(find.text('Sem. 1 (1-7)'), findsOneWidget);
     expect(find.text('Sem. 4 (22-fin)'), findsOneWidget);
     // Un montant à sept chiffres avec un texte grossi : c'est la ligne qui
@@ -86,7 +87,7 @@ void main() {
   testWidgets('un mois sans clôture affiche quatre tranches à zéro', (
     tester,
   ) async {
-    await rendre(tester, BarresSemaines(clotures: const [], fcfa: fcfa));
+    await rendre(tester, BarresSemaines(tranches: const [0, 0, 0, 0], fcfa: fcfa));
     expect(find.text('0 FCFA'), findsNWidgets(4));
   });
 

@@ -58,7 +58,7 @@ Future<Uint8List> construireBilanSimpleWebPdf({
     ),
   );
 
-  final tranches = ventesParSemaine(bilan.clotures);
+  final tranches = bilan.ventesParTranche;
   final ecarts = ecartsDeCaisse(bilan.clotures);
 
   document.addPage(

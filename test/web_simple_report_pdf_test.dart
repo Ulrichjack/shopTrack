@@ -34,6 +34,12 @@ void main() {
     depenses: 42000,
     deplacements: 150000,
     journeesNonCloturees: journeesOubliees,
+    // Les tranches viennent des ventes (voir ventesParSemaineDepuisVentes) ;
+    // ici, un mois régulier de 125 000 F par jour.
+    ventesParTranche: [
+      for (final jours in [7, 7, 7, nombreDeJours - 21])
+        jours > 0 ? jours * 125000 : 0,
+    ],
     clotures: [
       for (var jour = 1; jour <= nombreDeJours; jour++)
         {
