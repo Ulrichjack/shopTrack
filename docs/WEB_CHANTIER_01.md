@@ -472,7 +472,19 @@ quel ; on choisit ensuite selon ses retours. Ne rien lancer avant.
   d'Ulrich) ; la vidéo de `mobile_scanner` 7.4.0 n'a pas `playsinline`, exigé
   par iOS hors navigateur. `web/index.html` pose `playsinline` et `muted` sur
   toute vidéo juste avant sa lecture. Vérifié dans Chrome (fausse caméra) :
-  attribut présent, vidéo qui joue. Reste à confirmer sur l'iPhone.
+  attribut présent, vidéo qui joue. Confirmé par Ulrich : l'image s'affiche.
+- **Caméra restée allumée après le scanner** (point vert, « Stop camera
+  recording? » sur iPhone) **corrigé le 24/12** : `mobile_scanner` 7.4.0 (web)
+  n'arrête jamais ses pistes vidéo. `web/index.html` garde les flux caméra et
+  `arreterCameraNavigateur()` (`lib/core/platform/`) les éteint à la fermeture
+  de l'écran. Vérifié dans Chrome : pistes `ended` après fermeture, réouverture
+  normale.
+- **Lecture irrégulière sur iPhone** (non corrigé) : le code est dans le cadre
+  mais pas toujours lu. Sur le web, le lecteur zxing-wasm analyse l'image
+  entière ; il rate surtout un code penché ou petit dans l'image. Pistes si ça
+  gêne : limiter l'analyse au cadre (`scanWindow`), ne garder que EAN-13/8 et
+  QR, ou demander une résolution plus faible pour analyser plus d'images par
+  seconde. À décider après un essai en boutique.
 - ~~Logo Flutter~~ **corrigé le 24/12** : icônes et favicon refaits depuis
   `assets/logo.png` ; `icons/apple-touch-icon.png` plein cadre (180 px) pour
   l'écran d'accueil iPhone.

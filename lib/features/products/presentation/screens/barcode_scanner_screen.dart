@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/platform/camera_navigateur.dart';
 
 class BarcodeScannerScreen extends StatefulWidget {
   const BarcodeScannerScreen({super.key});
@@ -258,7 +259,11 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen>
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     // Ne pas détruire le contrôleur pendant qu'un démarrage natif est en cours.
-    unawaited(_cameraOperations.whenComplete(_controller.dispose));
+    unawaited(_cameraOperations.whenComplete(() async {
+      await _controller.dispose();
+      // Sur le web, la bibliothèque laisse la caméra allumée.
+      arreterCameraNavigateur();
+    }));
     super.dispose();
   }
 

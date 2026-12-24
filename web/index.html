@@ -62,6 +62,29 @@
         return jouer.apply(this, arguments);
       };
     })();
+    // Caméra : mobile_scanner (web) n'éteint jamais ses flux. On les garde
+    // ici pour que l'app les éteigne en fermant le scanner
+    // (lib/core/platform/camera_navigateur_js.dart).
+    (function () {
+      var flux = [];
+      window.shoptrackArreterCamera = function () {
+        flux.forEach(function (f) {
+          f.getTracks().forEach(function (piste) { piste.stop(); });
+        });
+        flux = [];
+      };
+      var md = navigator.mediaDevices;
+      if (!md || !md.getUserMedia) return;
+      var ouvrir = md.getUserMedia.bind(md);
+      md.getUserMedia = function (contraintes) {
+        return ouvrir(contraintes).then(function (f) {
+          if (contraintes && contraintes.video) {
+            flux.push(f);
+          }
+          return f;
+        });
+      };
+    })();
     window.shoptrackMasquerEcranAccueil = function () {
       try { localStorage.setItem('shoptrack_ecran_accueil', 'masque'); } catch (e) {}
     };
