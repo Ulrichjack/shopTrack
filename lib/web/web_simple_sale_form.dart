@@ -48,112 +48,296 @@ class _WebSimpleSaleFormState extends State<WebSimpleSaleForm> {
   String _fcfa(int montant) =>
       '${NumberFormat.decimalPattern('fr_FR').format(montant)} FCFA';
 
+  int _disponible(Map<String, dynamic> produit) =>
+      (produit['quantity'] as num?)?.toInt() ?? 0;
+
+  void _signaler(String message, {bool erreur = false}) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: erreur ? WebPalette.danger : null,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  /// Même geste que l'app Android : le scan ouvre le panneau d'ajout du
+  /// produit trouvé, quantité 1, prêt à valider.
   Future<void> _scanner() async {
     final code = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()),
     );
-    if (mounted && code != null && code.trim().isNotEmpty) {
+    if (!mounted || code == null || code.trim().isEmpty) return;
+    final trouve = produitPourCode(widget.produits, code);
+    if (trouve == null) {
       setState(() => _recherche.text = code.trim());
+      _signaler('Aucun produit avec ce code.', erreur: true);
+      return;
     }
+    await _panneauAjout(trouve);
   }
 
-  Future<void> _choisir(Map<String, dynamic> produit) async {
+  /// Panneau qui monte du bas, copie de `new_sale_screen.dart` (Android) :
+  /// prix négociable, quantité avec − / saisie / +, « Ajouter au panier ».
+  /// La quantité s'AJOUTE à celle déjà dans le panier.
+  Future<void> _panneauAjout(Map<String, dynamic> produit) async {
     if (_panierVerrouille) return;
     final id = produit['id'] as String;
-    final disponible = (produit['quantity'] as num?)?.toInt() ?? 0;
-    if (disponible <= 0) return;
-    final existante = _panier[id];
-    final quantite = TextEditingController(
-      text: (existante?.quantite ?? 1).toString(),
-    );
+    final dejaDansPanier = _panier[id]?.quantite ?? 0;
+    final maximum = _disponible(produit) - dejaDansPanier;
+    if (maximum <= 0) {
+      _signaler(
+        'Stock insuffisant : tout le stock est déjà dans le panier.',
+        erreur: true,
+      );
+      return;
+    }
     final prix = TextEditingController(
-      text: (existante?.prix ?? (produit['sell_price'] as num).round())
+      text: (_panier[id]?.prix ?? (produit['sell_price'] as num).round())
           .toString(),
     );
-    String? erreur;
-    final choix = await showDialog<(int, int)>(
+    final quantite = TextEditingController(text: '1');
+    final choix = await showModalBottomSheet<(int, int)>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, changer) => AlertDialog(
-          title: Text(produit['name'] as String? ?? 'Produit'),
-          content: SingleChildScrollView(child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                height: 155,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: WebPalette.canvas,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: WebPalette.line),
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (feuille) => StatefulBuilder(
+        builder: (feuille, changer) {
+          final q = int.tryParse(quantite.text.trim()) ?? 0;
+          final p = int.tryParse(prix.text.trim());
+          final valide = q >= 1 && q <= maximum && p != null && p >= 0;
+          void regler(int n) => changer(() => quantite.text = '$n');
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              20 + MediaQuery.viewInsetsOf(feuille).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  produit['name'] as String? ?? 'Produit',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: WebProductPhoto(
-                  url: produit['photo_url'] as String?,
-                  fit: BoxFit.contain,
-                  iconSize: 50,
+                Text(
+                  'Disponible pour ajout : $maximum',
+                  style: const TextStyle(color: WebPalette.muted),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text('Disponible : $disponible'),
-              const SizedBox(height: 14),
-              TextField(
-                controller: quantite,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(labelText: 'Quantité'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: prix,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Prix de vente par unité (FCFA)',
+                const SizedBox(height: 18),
+                TextField(
+                  controller: prix,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onChanged: (_) => changer(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Prix de vente (F)',
+                    prefixIcon: Icon(Icons.payments_outlined, size: 20),
+                  ),
                 ),
-              ),
-              if (erreur != null) ...[
+                const SizedBox(height: 18),
+                const Text(
+                  'Quantité',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: 8),
-                Text(erreur!, style: const TextStyle(color: WebPalette.danger)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: 'Une de moins',
+                      onPressed: q > 1 ? () => regler(q - 1) : null,
+                      icon: Icon(
+                        Icons.remove_circle_outline,
+                        size: 34,
+                        color: q > 1 ? WebPalette.danger : WebPalette.line,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 88,
+                      child: TextField(
+                        controller: quantite,
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.center,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        onChanged: (_) => changer(() {}),
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: null,
+                          contentPadding: EdgeInsets.symmetric(vertical: 10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    IconButton(
+                      tooltip: 'Une de plus',
+                      onPressed: q < maximum ? () => regler(q + 1) : null,
+                      icon: Icon(
+                        Icons.add_circle_outline,
+                        size: 34,
+                        color: q < maximum ? WebPalette.pine : WebPalette.line,
+                      ),
+                    ),
+                  ],
+                ),
+                if (q > maximum)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Il n’en reste que $maximum.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: WebPalette.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  height: 50,
+                  child: FilledButton(
+                    onPressed: valide
+                        ? () => Navigator.of(feuille).pop((q, p))
+                        : null,
+                    child: const Text('Ajouter au panier'),
+                  ),
+                ),
               ],
-            ],
-          )),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Annuler'),
             ),
-            FilledButton(
-              onPressed: () {
-                final q = int.tryParse(quantite.text);
-                final p = int.tryParse(prix.text);
-                if (q == null ||
-                    q < 1 ||
-                    q > disponible ||
-                    p == null ||
-                    p < 0) {
-                  changer(
-                    () => erreur =
-                        'Entre une quantité entre 1 et $disponible et un prix valide.',
-                  );
-                  return;
-                }
-                Navigator.of(dialogContext).pop((q, p));
-              },
-              child: const Text('Ajouter au panier'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    quantite.dispose();
     prix.dispose();
-    if (choix != null && mounted) {
-      setState(() => _panier[id] = _LignePanier(produit, choix.$1, choix.$2));
-    }
+    quantite.dispose();
+    if (choix == null || !mounted) return;
+    setState(() {
+      _erreur = null;
+      _panier[id] = _LignePanier(produit, dejaDansPanier + choix.$1, choix.$2);
+      _recherche.clear();
+    });
   }
+
+  /// Confirmation, copie de `sale_confirmation_screen.dart` (Android) : le
+  /// panier ligne par ligne avec une corbeille rouge, le total, et
+  /// « Confirmer la vente ».
+  Future<void> _confirmation() async {
+    final confirmer = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (feuille) => StatefulBuilder(
+        builder: (feuille, changer) {
+          final total = _total;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Confirmation',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _panier.length,
+                    separatorBuilder: (_, _) => const Divider(),
+                    itemBuilder: (_, index) {
+                      final entree = _panier.entries.elementAt(index);
+                      final ligne = entree.value;
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          ligne.produit['name'] as String? ?? 'Produit',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          '${ligne.quantite} × ${_fcfa(ligne.prix)}',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Retirer du panier',
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: WebPalette.danger,
+                          ),
+                          onPressed: () {
+                            setState(() => _panier.remove(entree.key));
+                            if (_panier.isEmpty) {
+                              Navigator.of(feuille).pop(false);
+                            } else {
+                              changer(() {});
+                            }
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const Divider(),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Total à encaisser',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      _fcfa(total),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 50,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(feuille).pop(true),
+                    child: const Text('Confirmer la vente'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (confirmer == true && mounted) await _valider();
+  }
+
+  int get _total => _panier.values.fold<int>(
+    0,
+    (somme, ligne) => somme + ligne.quantite * ligne.prix,
+  );
 
   Future<void> _valider() async {
     if (_enCours || _panier.isEmpty) return;
@@ -214,108 +398,167 @@ class _WebSimpleSaleFormState extends State<WebSimpleSaleForm> {
   @override
   Widget build(BuildContext context) {
     final texte = _recherche.text.trim().toLowerCase();
-    final visibles = widget.produits
-        .where((p) {
-          final nom = (p['name'] as String? ?? '').toLowerCase();
-          final code = (p['barcode'] as String? ?? '').toLowerCase();
-          return nom.contains(texte) || code.contains(texte);
-        })
-        .take(12)
-        .toList();
-    final total = _panier.values.fold<int>(
-      0,
-      (somme, ligne) => somme + ligne.quantite * ligne.prix,
-    );
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        18,
-        24,
-        MediaQuery.viewInsetsOf(context).bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Nouvelle vente',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 5),
-          const Text('Choisis les produits, puis confirme la vente en ligne.'),
-          const SizedBox(height: 16),
-          TextField(
+    // Comme Android : un produit en rupture n'apparaît pas dans la vente.
+    final visibles = widget.produits.where((p) {
+      final nom = (p['name'] as String? ?? '').toLowerCase();
+      final code = (p['barcode'] as String? ?? '').toLowerCase();
+      return _disponible(p) > 0 &&
+          (nom.contains(texte) || code.contains(texte));
+    }).toList();
+    final articles = _panier.values.fold<int>(0, (n, l) => n + l.quantite);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: TextField(
             controller: _recherche,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: 'Rechercher un produit ou un code',
-              prefixIcon: const Icon(Icons.search),
+              hintText: 'Rechercher un article…',
+              prefixIcon: const Icon(Icons.search, size: 20),
               suffixIcon: IconButton(
-                tooltip: 'Scanner un QR ou code-barres',
-                onPressed: _scanner,
-                icon: const Icon(Icons.qr_code_scanner),
+                tooltip: 'Scanner un code',
+                onPressed: _panierVerrouille ? null : _scanner,
+                icon: const Icon(Icons.qr_code_scanner, color: WebPalette.pine),
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          for (final produit in visibles)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: SizedBox.square(
-                dimension: 44,
-                child: WebProductPhoto(url: produit['photo_url'] as String?),
-              ),
-              title: Text(produit['name'] as String? ?? 'Produit'),
-              subtitle: Text(
-                '${_fcfa((produit['sell_price'] as num).round())} · '
-                '${produit['quantity']} disponibles',
-              ),
-              trailing: const Icon(Icons.add_circle_outline),
-              enabled:
-                  !_panierVerrouille &&
-                  ((produit['quantity'] as num?)?.toInt() ?? 0) > 0,
-              onTap: () => _choisir(produit),
-            ),
-          if (visibles.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Aucun produit trouvé. Essaie le nom ou le code.'),
-            ),
-          const Divider(height: 28),
+        ),
+        Expanded(
+          child: visibles.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Aucun produit en stock ne correspond.',
+                    style: TextStyle(color: WebPalette.muted),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  itemCount: visibles.length,
+                  separatorBuilder: (_, _) => const Divider(indent: 82),
+                  itemBuilder: (_, index) => _ligneProduit(visibles[index]),
+                ),
+        ),
+        if (_panier.isNotEmpty || _erreur != null) _barreTotal(articles),
+      ],
+    );
+  }
+
+  Widget _ligneProduit(Map<String, dynamic> produit) {
+    final dansPanier = _panier[produit['id']]?.quantite ?? 0;
+    return ListTile(
+      enabled: !_panierVerrouille,
+      leading: SizedBox.square(
+        dimension: 50,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: WebProductPhoto(url: produit['photo_url'] as String?),
+        ),
+      ),
+      title: Text(
+        produit['name'] as String? ?? 'Produit',
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+      ),
+      subtitle: Text(
+        dansPanier > 0
+            ? 'Stock : ${_disponible(produit)} · $dansPanier au panier'
+            : 'Stock : ${_disponible(produit)}',
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Text(
-            'Panier · ${_fcfa(total)}',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
-          ),
-          for (final entree in _panier.entries)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(entree.value.produit['name'] as String? ?? 'Produit'),
-              subtitle: Text(
-                '${entree.value.quantite} × ${_fcfa(entree.value.prix)}',
-              ),
-              trailing: IconButton(
-                tooltip: 'Retirer du panier',
-                onPressed: _panierVerrouille
-                    ? null
-                    : () => setState(() => _panier.remove(entree.key)),
-                icon: const Icon(Icons.close),
-              ),
-              onTap: _panierVerrouille
-                  ? null
-                  : () => _choisir(entree.value.produit),
+            _fcfa((produit['sell_price'] as num).round()),
+            style: const TextStyle(
+              color: WebPalette.pine,
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
             ),
-          if (_erreur != null) ...[
-            const SizedBox(height: 10),
-            Text(_erreur!, style: const TextStyle(color: WebPalette.danger)),
-          ],
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _panier.isEmpty || _enCours ? null : _valider,
-            icon: const Icon(Icons.check),
-            label: Text(_enCours ? 'Enregistrement…' : 'Confirmer la vente'),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Ajouter ${produit['name']}',
+            onPressed: _panierVerrouille ? null : () => _panneauAjout(produit),
+            icon: const Icon(
+              Icons.add_circle,
+              color: WebPalette.pine,
+              size: 28,
+            ),
           ),
         ],
       ),
+      onTap: () => _panneauAjout(produit),
     );
   }
+
+  /// Barre du bas, comme Android : nombre d'articles, total, Encaisser.
+  Widget _barreTotal(int articles) => Container(
+    padding: EdgeInsets.fromLTRB(
+      20,
+      14,
+      20,
+      14 + MediaQuery.paddingOf(context).bottom,
+    ),
+    decoration: const BoxDecoration(
+      color: WebPalette.paper,
+      boxShadow: [
+        BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, -4)),
+      ],
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_erreur != null) ...[
+          Text(_erreur!, style: const TextStyle(color: WebPalette.danger)),
+          const SizedBox(height: 8),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$articles article${articles > 1 ? 's' : ''}',
+                    style: const TextStyle(color: WebPalette.muted),
+                  ),
+                  Text(
+                    _fcfa(_total),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            FilledButton(
+              onPressed: _panier.isEmpty || _enCours ? null : _confirmation,
+              child: Text(_enCours ? 'Enregistrement…' : 'Encaisser'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+/// Le produit dont le code-barres est exactement [code], s'il est unique.
+///
+/// Un scan doit ouvrir le bon article ou rien : deux produits au même code
+/// laissent choisir à la main.
+Map<String, dynamic>? produitPourCode(
+  List<Map<String, dynamic>> produits,
+  String code,
+) {
+  final cherche = code.trim().toLowerCase();
+  if (cherche.isEmpty) return null;
+  final trouves = produits
+      .where(
+        (p) => (p['barcode'] as String? ?? '').trim().toLowerCase() == cherche,
+      )
+      .toList();
+  return trouves.length == 1 ? trouves.single : null;
 }

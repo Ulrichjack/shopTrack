@@ -96,6 +96,9 @@ class _WebAccueilState extends State<_WebAccueil> {
   bool _stockInitialAutorise = true;
   bool _modeInventaire = false;
   bool _modeCycles = false;
+
+  /// Filtre du stock, comme les puces Android : tous, stock bas, rupture.
+  String _filtreStock = 'tous';
   bool _commandesActives = false;
   String? _erreur;
   bool _charge = false;
@@ -406,7 +409,11 @@ class _WebAccueilState extends State<_WebAccueil> {
               (!_modeInventaire && _page == WebPage.inventaire) ||
               ((!_modeCycles || boutique.role != 'owner') &&
                   _page == WebPage.cycles) ||
-              (!_commandesActives && _page == WebPage.commandes)) {
+              (!_commandesActives && _page == WebPage.commandes) ||
+              (_page == WebPage.caisse &&
+                  (!stockInitialAutorise ||
+                      _modeInventaire ||
+                      _modeCycles))) {
             _page = WebPage.accueil;
           }
           _charge = false;
@@ -987,23 +994,24 @@ class _WebAccueilState extends State<_WebAccueil> {
       shopId: boutique.id,
       produits: _produits,
     );
+    // Plein écran sur téléphone : le panier et le bouton Encaisser restent
+    // visibles au-dessus du clavier, ce qu'une feuille du bas ne garantit pas
+    // sur iPhone.
+    final page = Scaffold(
+      appBar: AppBar(title: const Text('Nouvelle vente')),
+      body: SafeArea(top: false, child: formulaire),
+    );
     final bool? enregistree;
     if (MediaQuery.sizeOf(context).width < 650) {
-      enregistree = await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (_) => formulaire,
+      enregistree = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(fullscreenDialog: true, builder: (_) => page),
       );
     } else {
       enregistree = await showDialog<bool>(
         context: context,
         builder: (_) => Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720, maxHeight: 820),
-            child: formulaire,
-          ),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(width: 560, height: 720, child: page),
         ),
       );
     }
@@ -1744,7 +1752,15 @@ class _WebAccueilState extends State<_WebAccueil> {
     final visibles = _produits.where((produit) {
       final nom = (produit['name'] as String? ?? '').toLowerCase();
       final code = (produit['barcode'] as String? ?? '').toLowerCase();
-      return nom.contains(recherche) || code.contains(recherche);
+      final q = (produit['quantity'] as num?)?.toInt() ?? 0;
+      final min = (produit['min_quantity'] as num?)?.toInt() ?? 2;
+      final garde = !_stockInitialAutorise ||
+          switch (_filtreStock) {
+            'bas' => q > 0 && q <= min,
+            'rupture' => q <= 0,
+            _ => true,
+          };
+      return garde && (nom.contains(recherche) || code.contains(recherche));
     }).toList();
     final ruptures = _stockInitialAutorise
         ? _produits.where((p) => (p['quantity'] as num? ?? 0) <= 0).length
@@ -1772,12 +1788,7 @@ class _WebAccueilState extends State<_WebAccueil> {
             WebPage.inventaire => _pageInventaire(large),
             WebPage.commandes => _pageCommandes(large),
             WebPage.stock => ListView.builder(
-              padding: EdgeInsets.fromLTRB(
-                large ? 44 : 20,
-                large ? 36 : 25,
-                large ? 44 : 20,
-                40,
-              ),
+              padding: _margesPage(large),
               itemCount: visibles.length + 1,
               itemBuilder: (context, index) {
                 if (index == 0) {
@@ -1937,8 +1948,16 @@ class _WebAccueilState extends State<_WebAccueil> {
     estPatron: _boutique?.role == 'owner',
   );
 
+  /// La caisse n'a pas d'onglet (comme Android) : on y entre par la carte
+  /// verte de l'accueil, seulement dans les modes qui ont une caisse.
+  bool get _caisseAccessible =>
+      _stockInitialAutorise && !_modeInventaire && !_modeCycles;
+
   void _naviguer(WebPage destination) {
-    if (!_destinations.any((item) => item.page == destination)) return;
+    if (!_destinations.any((item) => item.page == destination) &&
+        !(destination == WebPage.caisse && _caisseAccessible)) {
+      return;
+    }
     setState(() => _page = destination);
     if (destination == WebPage.bilan && _boutique != null) {
       _chargerBilan(_boutique!);
@@ -2044,198 +2063,359 @@ class _WebAccueilState extends State<_WebAccueil> {
     );
   }
 
-  Widget _pageAccueil(bool large, int articles, int ruptures) {
-    final entrees =
-        _journal?.entrees.take(3).toList() ?? const <WebJournalEntry>[];
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        large ? 44 : 20,
-        large ? 36 : 25,
-        large ? 44 : 20,
-        40,
-      ),
-      children: [
-        const Text(
-          'AUJOURD’HUI',
-          style: TextStyle(
-            color: WebPalette.pine,
-            fontSize: 11,
-            letterSpacing: 1.6,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 9),
-        Text(
-          'Bonjour, ta boutique est là.',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineLarge?.copyWith(fontSize: large ? 38 : 30),
-        ),
-        const SizedBox(height: 7),
-        Text(
-          _boutique?.nom ?? 'Boutique',
-          style: const TextStyle(color: WebPalette.muted, fontSize: 15),
-        ),
-        if (_stockInitialAutorise) ...[
-          const SizedBox(height: 18),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
-              onPressed: _charge ? null : _ouvrirVente,
-              icon: const Icon(Icons.point_of_sale_outlined),
-              label: const Text('Nouvelle vente'),
-            ),
-          ),
-        ],
-        const SizedBox(height: 29),
-        Wrap(
-          spacing: 11,
-          runSpacing: 11,
+  /// Marges communes : un téléphone n'a pas de place pour du vide.
+  EdgeInsets _margesPage(bool large) =>
+      EdgeInsets.fromLTRB(large ? 40 : 16, large ? 28 : 14, large ? 40 : 16, 32);
+
+  /// Titre de page : un seul niveau, sans surtitre ni phrase d'explication.
+  Widget _titrePage(String titre, {String? sousTitre, Widget? action}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            _indicateur(
-              '${_produits.length}',
-              'produits',
-              Icons.inventory_2_outlined,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titre, style: Theme.of(context).textTheme.headlineMedium),
+                  if (sousTitre != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      sousTitre,
+                      style: const TextStyle(
+                        color: WebPalette.muted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-            if (_stockInitialAutorise)
-              _indicateur(
-                '$articles',
-                'articles en stock',
-                Icons.widgets_outlined,
-              ),
-            if (_stockInitialAutorise)
-              _indicateur(
-                '$ruptures',
-                'ruptures',
-                Icons.error_outline_rounded,
-                alerte: ruptures > 0,
-              ),
-            if (_stockInitialAutorise && _caisse != null)
-              _indicateur(
-                '${NumberFormat.decimalPattern('fr_FR').format(_caisse!.totaux.calculatedCash.round())} FCFA',
-                'caisse calculée',
-                Icons.account_balance_wallet_outlined,
-              ),
-            if (_boutique?.role == 'owner' && _stockInitialAutorise)
-              _indicateur(
-                '${NumberFormat.decimalPattern('fr_FR').format(_valeurStockAchat)} FCFA',
-                'valeur du stock (achat)',
-                Icons.account_balance_wallet_outlined,
-              ),
-            if (!_modeInventaire) ...[
-              _indicateur(
-                '${_journal?.nombreVentes ?? '—'}',
-                'ventes synchronisées',
-                Icons.shopping_bag_outlined,
-              ),
-              _indicateur(
-                _journal == null ? '—' : '${_journal!.totalVentes} FCFA',
-                'total des ventes',
-                Icons.payments_outlined,
-              ),
-            ],
+            ?action,
           ],
         ),
-        const SizedBox(height: 26),
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: WebPalette.ink,
-            borderRadius: BorderRadius.circular(18),
+      );
+
+  /// Trois chiffres côte à côte dans un seul bloc, au lieu d'une case chacun.
+  Widget _resume(List<(String, String)> chiffres) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+    decoration: BoxDecoration(
+      color: WebPalette.soft,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      children: [
+        for (final (valeur, libelle) in chiffres)
+          Expanded(
+            child: Column(
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    valeur,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: WebPalette.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  libelle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: WebPalette.muted, fontSize: 12),
+                ),
+              ],
+            ),
           ),
-          child: Wrap(
-            spacing: 20,
-            runSpacing: 18,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: large ? 470 : 270,
+      ],
+    ),
+  );
+
+  String _fcfaCourt(num montant) =>
+      '${NumberFormat.decimalPattern('fr_FR').format(montant.round())} F';
+
+  Widget _pageAccueil(bool large, int articles, int ruptures) {
+    final caisse = _caisse;
+    final patron = _boutique?.role == 'owner';
+    final avecCaisse = _caisseAccessible && caisse != null;
+    final alertes = _stockInitialAutorise
+        ? (_produits.where((p) {
+            final q = (p['quantity'] as num?)?.toInt() ?? 0;
+            final min = (p['min_quantity'] as num?)?.toInt() ?? 2;
+            return q <= min;
+          }).toList()..sort(
+            (a, b) => ((a['quantity'] as num?) ?? 0).compareTo(
+              (b['quantity'] as num?) ?? 0,
+            ),
+          ))
+        : const <Map<String, dynamic>>[];
+    // Disposition de l'accueil Android (dashboard_screen.dart) : caisse en
+    // grand, bénéfice et sorties côte à côte, puis les deux gestes du jour.
+    return ListView(
+      padding: _margesPage(large),
+      children: [
+        Row(
+          children: [
+            Text('Aujourd’hui', style: Theme.of(context).textTheme.headlineMedium),
+            const Spacer(),
+            if (avecCaisse)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: WebPalette.soft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  'Solde reporté : ${_fcfaCourt(caisse.totaux.morningBalance)}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: WebPalette.muted,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (avecCaisse) ...[
+          Material(
+            color: WebPalette.pine,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _naviguer(WebPage.caisse),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'LE CATALOGUE',
-                      style: TextStyle(
-                        color: WebPalette.mint,
-                        fontSize: 10,
-                        letterSpacing: 1.4,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    const Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Caisse actuelle (calculée)',
+                            style: TextStyle(color: Colors.white, fontSize: 15),
+                          ),
+                        ),
+                        Icon(Icons.account_balance_wallet,
+                            color: Colors.white70, size: 22),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Retrouve tes produits en un geste.',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
+                    const SizedBox(height: 10),
                     Text(
-                      _modeInventaire
-                          ? 'Les quantités se mettent à jour après le comptage d’inventaire.'
-                          : 'Consulte les prix, les quantités et les ruptures de la boutique.',
+                      _fcfaCourt(caisse.totaux.calculatedCash),
                       style: const TextStyle(
-                        color: Color(0xFFC5D8D4),
-                        height: 1.4,
+                        color: Colors.white,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ),
               ),
-              FilledButton.icon(
-                onPressed: () => _naviguer(WebPage.stock),
-                icon: const Icon(Icons.arrow_forward, size: 18),
-                label: const Text('Ouvrir le stock'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: WebPalette.mint,
-                  foregroundColor: WebPalette.ink,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        if (!_modeInventaire) ...[
-          const SizedBox(height: 30),
+          const SizedBox(height: 12),
           Row(
             children: [
-              const Expanded(
-                child: Text(
-                  'Dernières opérations du jour',
-                  style: TextStyle(
-                    color: WebPalette.ink,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              // Le bénéfice reste au patron, comme sur Android.
+              Expanded(
+                child: patron
+                    ? _petiteCarte(
+                        'Bénéfice net',
+                        _fcfaCourt(caisse.totaux.netProfit),
+                        Icons.trending_up,
+                        WebPalette.pineDark,
+                      )
+                    : _petiteCarte(
+                        'Ventes',
+                        _fcfaCourt(caisse.totaux.totalSales),
+                        Icons.shopping_bag_outlined,
+                        WebPalette.pineDark,
+                      ),
               ),
-              TextButton(
-                onPressed: () => _naviguer(WebPage.journal),
-                child: const Text('Voir le journal'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _petiteCarte(
+                  'Sorties',
+                  _fcfaCourt(caisse.totaux.totalWithdrawals),
+                  Icons.money_off,
+                  WebPalette.dangerSoft,
+                  onTap: caisse.clotureAujourdhui
+                      ? null
+                      : () => _ouvrirMouvementCaisse(soldeInitial: false),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 9),
-          if (_journalCharge) const LinearProgressIndicator(),
-          if (_journalErreur != null)
-            Text(
-              _journalErreur!,
-              style: const TextStyle(color: WebPalette.danger),
+          const SizedBox(height: 22),
+        ],
+        if (_stockInitialAutorise) ...[
+          SizedBox(
+            height: 58,
+            child: FilledButton.icon(
+              onPressed: _charge ? null : _ouvrirVente,
+              icon: const Icon(Icons.point_of_sale, size: 24),
+              label: const Text(
+                'NOUVELLE VENTE',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
             ),
-          if (!_journalCharge && _journalErreur == null && entrees.isEmpty)
-            _messageVide(
-              'Aucune opération synchronisée aujourd’hui.',
-              'Les ventes faites hors ligne sur Android apparaîtront après synchronisation.',
-            ),
-          for (final entree in entrees) _carteJournal(entree),
-          const SizedBox(height: 12),
-          const Text(
-            'Les chiffres affichent uniquement les opérations confirmées par le serveur de test.',
-            style: TextStyle(color: WebPalette.muted, fontSize: 12),
           ),
+          const SizedBox(height: 12),
+        ],
+        SizedBox(
+          height: 50,
+          child: OutlinedButton.icon(
+            onPressed: () => _naviguer(WebPage.stock),
+            icon: const Icon(Icons.inventory_2, size: 20),
+            label: const Text(
+              'Gérer mon stock',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+        if (avecCaisse) ...[
+          const SizedBox(height: 12),
+          if (!caisse.clotureAujourdhui)
+            SizedBox(
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: _ouvrirClotureCaisse,
+                icon: const Icon(Icons.lock_outline, size: 20),
+                label: const Text('Clôturer la journée'),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: WebPalette.mint,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock, size: 20, color: WebPalette.pineDark),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Journée clôturée')),
+                  if (patron)
+                    TextButton(
+                      onPressed: _rouvrirJournee,
+                      child: const Text('Rouvrir la journée'),
+                    ),
+                ],
+              ),
+            ),
+        ],
+        if (alertes.isNotEmpty) ...[
+          const SizedBox(height: 26),
+          Text(
+            alertes.length == 1
+                ? '1 ALERTE STOCK BAS'
+                : '${alertes.length} ALERTES STOCK BAS',
+            style: const TextStyle(
+              color: WebPalette.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final produit in alertes.take(5))
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              elevation: 0,
+              color: WebPalette.paper,
+              child: ListTile(
+                onTap: () => _ouvrirFicheProduit(produit),
+                leading: _vignetteProduit(produit, 40),
+                title: Text(
+                  produit['name'] as String? ?? 'Produit',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                trailing: _pastilleStock(
+                  (produit['quantity'] as num?)?.toInt() ?? 0,
+                  (produit['min_quantity'] as num?)?.toInt() ?? 2,
+                ),
+              ),
+            ),
         ],
       ],
+    );
+  }
+
+  Widget _petiteCarte(
+    String titre,
+    String valeur,
+    IconData icone,
+    Color fond, {
+    VoidCallback? onTap,
+  }) => Material(
+    color: fond,
+    borderRadius: BorderRadius.circular(16),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    titre,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ),
+                Icon(icone, color: Colors.white70, size: 20),
+              ],
+            ),
+            const SizedBox(height: 10),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                valeur,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// Pastille verte (« En stock : 13 »), orange (stock bas) ou rouge
+  /// (« Rupture : 0 »), comme dans le stock Android.
+  Widget _pastilleStock(int quantite, int minimum) {
+    final (texte, fond, encre) = quantite <= 0
+        ? ('Rupture : 0', const Color(0xFFFDECEA), WebPalette.danger)
+        : quantite <= minimum
+        ? ('Stock bas : $quantite', const Color(0xFFFAEEDA), const Color(0xFF633806))
+        : ('En stock : $quantite', WebPalette.mint, WebPalette.pineDark);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: fond,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        texte,
+        style: TextStyle(
+          color: encre,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 
@@ -2247,93 +2427,52 @@ class _WebAccueilState extends State<_WebAccueil> {
         _jourJournal.month == maintenant.month &&
         _jourJournal.day == maintenant.day;
     return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        large ? 44 : 20,
-        large ? 36 : 25,
-        large ? 44 : 20,
-        40,
-      ),
+      padding: _margesPage(large),
       itemCount: entrees.length + 1,
       itemBuilder: (context, index) {
         if (index > 0) return _carteJournal(entrees[index - 1]);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'OPÉRATIONS',
-              style: TextStyle(
-                color: WebPalette.pine,
-                fontSize: 11,
-                letterSpacing: 1.6,
-                fontWeight: FontWeight.w700,
+            _titrePage(
+              'Journal de caisse',
+              action: IconButton(
+                tooltip: 'Actualiser',
+                onPressed: _boutique == null
+                    ? null
+                    : () => _chargerJournal(_boutique!),
+                icon: const Icon(Icons.refresh),
               ),
             ),
-            const SizedBox(height: 9),
-            Text(
-              'Journal',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineLarge?.copyWith(fontSize: large ? 38 : 31),
-            ),
-            const SizedBox(height: 7),
-            const Text(
-              'Ventes et mouvements de caisse synchronisés · heure du Cameroun.',
-              style: TextStyle(color: WebPalette.muted),
-            ),
-            if (_stockInitialAutorise) ...[
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: _charge ? null : _ouvrirVente,
-                icon: const Icon(Icons.add_shopping_cart_outlined),
-                label: const Text('Nouvelle vente'),
-              ),
-            ],
-            const SizedBox(height: 22),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              decoration: BoxDecoration(
-                color: WebPalette.paper,
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(color: WebPalette.line),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Jour précédent',
-                    onPressed: () => _changerJourJournal(-1),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  const SizedBox(width: 6),
-                  TextButton.icon(
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Jour précédent',
+                  onPressed: () => _changerJourJournal(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: TextButton.icon(
                     onPressed: _choisirJourJournal,
-                    icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
                     label: Text(
                       estAujourdhui
                           ? 'Aujourd’hui'
                           : DateFormat('dd/MM/yyyy').format(_jourJournal),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Jour suivant',
-                    onPressed: estAujourdhui
-                        ? null
-                        : () => _changerJourJournal(1),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                  IconButton(
-                    tooltip: 'Actualiser',
-                    onPressed: _boutique == null
-                        ? null
-                        : () => _chargerJournal(_boutique!),
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
-              ),
+                ),
+                IconButton(
+                  tooltip: 'Jour suivant',
+                  onPressed: estAujourdhui
+                      ? null
+                      : () => _changerJourJournal(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 10),
             if (_journalCharge) const LinearProgressIndicator(),
             if (_journalErreur != null)
               Text(
@@ -2346,11 +2485,11 @@ class _WebAccueilState extends State<_WebAccueil> {
                 'Choisis un autre jour ou synchronise Android.',
               ),
             if (entrees.isNotEmpty) ...[
-              Text(
-                '${_journal?.nombreVentes ?? 0} vente(s) · ${_journal?.totalVentes ?? 0} FCFA de ventes',
-                style: const TextStyle(color: WebPalette.muted, fontSize: 13),
-              ),
-              const SizedBox(height: 14),
+              _resume([
+                ('${_journal?.nombreVentes ?? 0}', 'ventes'),
+                (_fcfaCourt(_journal?.totalVentes ?? 0), 'vendu'),
+              ]),
+              const SizedBox(height: 8),
             ],
           ],
         );
@@ -2362,152 +2501,168 @@ class _WebAccueilState extends State<_WebAccueil> {
     final caisse = _caisse;
     String fcfa(num montant) =>
         '${NumberFormat.decimalPattern('fr_FR').format(montant.round())} FCFA';
+    final derniere = caisse?.derniereCloture;
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        large ? 44 : 20,
-        large ? 36 : 25,
-        large ? 44 : 20,
-        40,
-      ),
+      padding: _margesPage(large),
       children: [
-        const Text('ARGENT DU TIROIR', style: TextStyle(
-          color: WebPalette.pine, fontSize: 11,
-          letterSpacing: 1.6, fontWeight: FontWeight.w700,
+        Row(
+          children: [
+            IconButton(
+              tooltip: 'Retour à l’accueil',
+              onPressed: () => _naviguer(WebPage.accueil),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            const SizedBox(width: 4),
+            Expanded(child: _titrePage(
+          'Caisse',
+          action: IconButton(
+            tooltip: 'Actualiser la caisse',
+            onPressed: _boutique == null
+                ? null
+                : () => _chargerCaisse(_boutique!),
+            icon: const Icon(Icons.refresh),
+          ),
         )),
-        const SizedBox(height: 9),
-        Text('Caisse', style: Theme.of(context).textTheme.headlineLarge),
-        const SizedBox(height: 8),
-        const Text('Solde continu calculé depuis la dernière clôture et les opérations synchronisées.',
-          style: TextStyle(color: WebPalette.muted)),
-        const SizedBox(height: 22),
+          ],
+        ),
         if (_caisseCharge) const LinearProgressIndicator(),
         if (_caisseErreur != null)
           Text(_caisseErreur!, style: const TextStyle(color: WebPalette.danger)),
         if (caisse != null) ...[
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
+          const Text(
+            'Dans le tiroir (calculé)',
+            style: TextStyle(color: WebPalette.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            fcfa(caisse.totaux.calculatedCash),
+            style: const TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
               color: WebPalette.ink,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('SOLDE CALCULÉ', style: TextStyle(
-                  color: WebPalette.mint, fontSize: 11,
-                  letterSpacing: 1.4, fontWeight: FontWeight.w700,
-                )),
-                const SizedBox(height: 8),
-                Text(fcfa(caisse.totaux.calculatedCash), style: const TextStyle(
-                  color: Colors.white, fontSize: 32, fontWeight: FontWeight.w700,
-                )),
-                const SizedBox(height: 8),
-                const Text('Ce montant est théorique tant que le tiroir n’a pas été compté.',
-                  style: TextStyle(color: Color(0xFFC5D8D4))),
-              ],
             ),
           ),
-          const SizedBox(height: 17),
-          Wrap(
-            spacing: 10, runSpacing: 10,
-            children: [
-              _indicateur(fcfa(caisse.totaux.totalSales), 'ventes depuis le repère', Icons.shopping_bag_outlined),
-              _indicateur(fcfa(caisse.totaux.totalIncoming), 'autres entrées', Icons.south_west),
-              _indicateur(fcfa(caisse.totaux.totalWithdrawals), 'sorties', Icons.north_east),
-            ],
-          ),
-          if (caisse.derniereCloture != null) ...[
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: WebPalette.paper,
-                border: Border.all(color: WebPalette.line),
-                borderRadius: BorderRadius.circular(14),
+          const SizedBox(height: 14),
+          _resume([
+            (_fcfaCourt(caisse.totaux.totalSales), 'ventes'),
+            (_fcfaCourt(caisse.totaux.totalIncoming), 'entrées'),
+            (_fcfaCourt(caisse.totaux.totalWithdrawals), 'sorties'),
+          ]),
+          const SizedBox(height: 16),
+          if (!caisse.clotureAujourdhui)
+            SizedBox(
+              height: 50,
+              child: FilledButton.icon(
+                onPressed: _ouvrirClotureCaisse,
+                icon: const Icon(Icons.task_alt, size: 20),
+                label: const Text('Clôturer la journée'),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: WebPalette.mint,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
                 children: [
-                  Text('Dernière clôture : ${caisse.derniereCloture!['closing_date']}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 7),
-                  Text('Compté : ${fcfa((caisse.derniereCloture!['physical_cash'] as num?) ?? 0)}'),
-                  Text('Écart : ${fcfa((caisse.derniereCloture!['cash_gap'] as num?) ?? 0)}'),
-                  if ((caisse.derniereCloture!['note'] as String?)?.isNotEmpty == true)
-                    Text('Note : ${caisse.derniereCloture!['note']}'),
+                  const Icon(Icons.lock_outline, size: 20, color: WebPalette.pine),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Journée clôturée')),
+                  if (_boutique?.role == 'owner')
+                    TextButton(
+                      onPressed: _rouvrirJournee,
+                      child: const Text('Rouvrir la journée'),
+                    ),
                 ],
               ),
             ),
-          ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 8),
           Wrap(
-            spacing: 10, runSpacing: 10,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               FilledButton.icon(
                 onPressed: () => _ouvrirMouvementCaisse(soldeInitial: false),
-                icon: const Icon(Icons.remove_circle_outline),
+                style: FilledButton.styleFrom(
+                  backgroundColor: WebPalette.danger,
+                ),
+                icon: const Icon(Icons.money_off, size: 18),
                 label: const Text('Enregistrer une sortie'),
               ),
               if (!caisse.aDesOperations)
                 OutlinedButton.icon(
                   onPressed: () => _ouvrirMouvementCaisse(soldeInitial: true),
-                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
                   label: const Text('Définir le solde de départ'),
                 ),
-              if (!caisse.clotureAujourdhui)
-                OutlinedButton.icon(
-                  onPressed: _ouvrirClotureCaisse,
-                  icon: const Icon(Icons.task_alt_outlined),
-                  label: const Text('Clôturer la journée'),
-                )
-              else ...[
-                const Chip(label: Text('Journée clôturée')),
-                if (_boutique?.role == 'owner')
-                  OutlinedButton.icon(
-                    onPressed: _rouvrirJournee,
-                    icon: const Icon(Icons.lock_open_outlined),
-                    label: const Text('Rouvrir la journée'),
-                  ),
-              ],
-              IconButton(
-                tooltip: 'Actualiser la caisse',
-                onPressed: _boutique == null ? null : () => _chargerCaisse(_boutique!),
-                icon: const Icon(Icons.refresh),
-              ),
             ],
           ),
-          const SizedBox(height: 28),
+          if (derniere != null) ...[
+            const SizedBox(height: 20),
+            Text('Dernière clôture', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 4),
+            Text(
+              '${derniere['closing_date']} · compté '
+              '${fcfa((derniere['physical_cash'] as num?) ?? 0)} · écart '
+              '${fcfa((derniere['cash_gap'] as num?) ?? 0)}',
+              style: const TextStyle(color: WebPalette.muted),
+            ),
+            if ((derniere['note'] as String?)?.isNotEmpty == true) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Note : ${derniere['note']}',
+                style: const TextStyle(color: WebPalette.muted, fontSize: 13),
+              ),
+            ],
+          ],
+          const SizedBox(height: 20),
           Text('Derniers mouvements', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
           if (caisse.mouvementsRecents.isEmpty)
-            const Text('Aucun mouvement de caisse enregistré.'),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Aucun mouvement de caisse.',
+                style: TextStyle(color: WebPalette.muted),
+              ),
+            ),
           for (final mouvement in caisse.mouvementsRecents)
             ListTile(
+              dense: true,
               contentPadding: EdgeInsets.zero,
               leading: Icon(
                 mouvement['type'] == 'withdrawal'
                     ? Icons.north_east : Icons.south_west,
-                color: WebPalette.pine,
+                size: 20,
+                color: mouvement['type'] == 'withdrawal'
+                    ? WebPalette.danger : WebPalette.pine,
               ),
               title: Text(mouvement['category'] as String? ??
                   (mouvement['type'] == 'morning_balance'
                       ? 'Solde de départ' : 'Mouvement')),
-              subtitle: Text(DateFormat('dd/MM/yyyy HH:mm').format(
+              subtitle: Text(DateFormat('dd/MM HH:mm').format(
                 heureCameroun(DateTime.parse(mouvement['created_at'] as String)))),
-              trailing: Text(fcfa(mouvement['amount'] as num)),
+              trailing: Text(
+                '${mouvement['type'] == 'withdrawal' ? '− ' : ''}'
+                '${fcfa(mouvement['amount'] as num)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: mouvement['type'] == 'withdrawal'
+                      ? WebPalette.danger
+                      : WebPalette.ink,
+                ),
+              ),
             ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           Text('Journées clôturées',
               style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 4),
-          const Text(
-            'Ce que valait le tiroir à chaque clôture. C’est ici qu’on relit '
-            'un écart contesté.',
-            style: TextStyle(color: WebPalette.muted, fontSize: 13),
-          ),
-          const SizedBox(height: 8),
           if (caisse.cloturesRecentes.isEmpty)
-            const Text('Aucune journée clôturée pour l’instant.'),
+            const Text(
+              'Aucune journée clôturée pour l’instant.',
+              style: TextStyle(color: WebPalette.muted),
+            ),
           for (final cloture in caisse.cloturesRecentes)
             CarteCloture(cloture: cloture, fcfa: fcfa),
         ],
@@ -2770,78 +2925,77 @@ class _WebAccueilState extends State<_WebAccueil> {
     );
   }
 
-  Widget _messageVide(String titre, String suite) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(24),
-    decoration: BoxDecoration(
-      color: WebPalette.paper,
-      borderRadius: BorderRadius.circular(13),
-      border: Border.all(color: WebPalette.line),
-    ),
+  Widget _messageVide(String titre, String suite) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 18),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(
-          Icons.receipt_long_outlined,
-          color: WebPalette.pine,
-          size: 27,
-        ),
-        const SizedBox(height: 9),
         Text(
           titre,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
-        const SizedBox(height: 5),
-        Text(suite, style: const TextStyle(color: WebPalette.muted)),
+        const SizedBox(height: 4),
+        Text(
+          suite,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: WebPalette.muted, fontSize: 13),
+        ),
       ],
     ),
   );
 
-  Widget _carteJournal(WebJournalEntry entree) => Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    decoration: BoxDecoration(
-      color: WebPalette.paper,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: WebPalette.line),
-    ),
-    child: ExpansionTile(
-      key: ValueKey(entree.id),
-      leading: Icon(
-        entree.estVente
-            ? Icons.shopping_bag_outlined
-            : Icons.account_balance_wallet_outlined,
-        color: WebPalette.pine,
-      ),
-      title: Text(
-        entree.titre,
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      ),
-      subtitle: Text(
-        DateFormat('HH:mm').format(entree.date),
-        style: const TextStyle(color: WebPalette.muted, fontSize: 12),
-      ),
-      trailing: Text(
-        '${entree.montant} FCFA',
-        style: const TextStyle(
-          color: WebPalette.ink,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              entree.details.isEmpty
-                  ? 'Aucun détail supplémentaire.'
-                  : entree.details.join('\n'),
-              style: const TextStyle(color: WebPalette.muted, height: 1.5),
-            ),
+  /// Une ligne de liste, comme une conversation WhatsApp : pas de cadre, un
+  /// trait fin entre deux lignes. Un toucher déplie le détail.
+  Widget _carteJournal(WebJournalEntry entree) => Column(
+    children: [
+      ExpansionTile(
+        key: ValueKey(entree.id),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 2),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: CircleAvatar(
+          radius: 18,
+          backgroundColor: entree.estVente ? WebPalette.mint : WebPalette.soft,
+          child: Icon(
+            entree.estVente
+                ? Icons.shopping_bag_outlined
+                : Icons.account_balance_wallet_outlined,
+            size: 18,
+            color: WebPalette.pine,
           ),
         ),
-      ],
-    ),
+        title: Text(
+          entree.titre,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+        ),
+        subtitle: Text(
+          DateFormat('HH:mm').format(entree.date),
+          style: const TextStyle(color: WebPalette.muted, fontSize: 12),
+        ),
+        trailing: Text(
+          _fcfaCourt(entree.montant),
+          style: const TextStyle(
+            color: WebPalette.ink,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(56, 0, 8, 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                entree.details.isEmpty
+                    ? 'Aucun détail supplémentaire.'
+                    : entree.details.join('\n'),
+                style: const TextStyle(color: WebPalette.muted, height: 1.5),
+              ),
+            ),
+          ),
+        ],
+      ),
+      const Divider(indent: 56),
+    ],
   );
 
   String _nomProduit(String id) =>
@@ -3204,7 +3358,26 @@ class _WebAccueilState extends State<_WebAccueil> {
       value: _boutique?.id,
       isDense: true,
       isExpanded: true,
-      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+      // En-tête vert, comme Android : texte et flèche en blanc, la liste
+      // déroulée garde un fond blanc.
+      iconEnabledColor: Colors.white,
+      dropdownColor: WebPalette.paper,
+      icon: const Icon(Icons.arrow_drop_down),
+      selectedItemBuilder: (_) => [
+        for (final b in _boutiques)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              b.nom,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+      ],
       items: [
         for (final b in _boutiques)
           DropdownMenuItem(
@@ -3221,19 +3394,16 @@ class _WebAccueilState extends State<_WebAccueil> {
 
   Widget _barreSuperieure(bool large) => Container(
     padding: EdgeInsets.symmetric(
-      horizontal: large ? 44 : 20,
-      vertical: large ? 18 : 13,
+      horizontal: large ? 44 : 8,
+      vertical: large ? 18 : 6,
     ),
-    decoration: const BoxDecoration(
-      color: WebPalette.paper,
-      border: Border(bottom: BorderSide(color: WebPalette.line)),
-    ),
+    decoration: const BoxDecoration(color: WebPalette.pine),
     child: large
         ? Row(
             children: [
               const Text(
                 'Espace boutique',
-                style: TextStyle(color: WebPalette.muted, fontSize: 13),
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
               const Spacer(),
               if (_boutiques.isNotEmpty)
@@ -3245,11 +3415,33 @@ class _WebAccueilState extends State<_WebAccueil> {
             children: [
               Row(
                 children: [
-                  _marque(),
-                  const Spacer(),
+                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.storefront,
+                    size: 20,
+                    color: WebPalette.pine,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _boutiques.isEmpty
+                        ? _marque(sombre: true)
+                        : _selecteurBoutique(),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      'TEST',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
                   PopupMenuButton<String>(
                     tooltip: 'Compte',
-                    icon: const Icon(Icons.more_vert),
+                    icon: const Icon(Icons.settings, color: Colors.white),
                     onSelected: (value) {
                       if (value == 'logout') _client.auth.signOut();
                       if (value == 'password') _ouvrirMotDePasse();
@@ -3284,20 +3476,6 @@ class _WebAccueilState extends State<_WebAccueil> {
                   ),
                 ],
               ),
-              if (_boutiques.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.storefront_outlined,
-                      size: 17,
-                      color: WebPalette.muted,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(child: _selecteurBoutique()),
-                  ],
-                ),
-              ],
             ],
           ),
   );
@@ -3308,255 +3486,165 @@ class _WebAccueilState extends State<_WebAccueil> {
     int ruptures,
     int nombreVisibles,
   ) {
-    final description = _stockInitialAutorise
-        ? 'Ton catalogue et tes quantités à jour.'
-        : 'Le stock se renseigne dans ${_modeInventaire ? 'les comptages d’inventaire' : 'les cycles'}.';
+    final patron = _boutique?.role == 'owner';
+    final resume = [
+      '${_produits.length} produit${_produits.length > 1 ? 's' : ''}',
+      if (_stockInitialAutorise) '$articles articles',
+      if (_stockInitialAutorise && ruptures > 0) '$ruptures en rupture',
+      if (!_stockInitialAutorise)
+        'stock géré dans ${_modeInventaire ? 'Inventaire' : 'Cycles'}',
+    ].join(' · ');
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'CATALOGUE',
-          style: TextStyle(
-            color: WebPalette.pine,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.6,
-          ),
-        ),
-        const SizedBox(height: 9),
-        Wrap(
-          spacing: 20,
-          runSpacing: 16,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Mon stock',
-                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    fontSize: large ? 38 : 31,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  description,
-                  style: const TextStyle(color: WebPalette.muted, fontSize: 14),
-                ),
-              ],
-            ),
-            FilledButton.icon(
-              onPressed: _boutique?.role != 'owner' || _charge
-                  ? null
-                  : _ouvrirCreationProduit,
-              icon: const Icon(Icons.add, size: 20),
-              label: const Text('Ajouter un produit'),
-            ),
-            if (_boutique?.role == 'owner' && _stockInitialAutorise) ...[
-              TextButton.icon(
-                onPressed: _ouvrirArchives,
-                icon: const Icon(Icons.archive_outlined),
-                label: const Text('Archives'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _transfertCatalogue || _charge
-                    ? null : _importerCatalogue,
-                icon: const Icon(Icons.upload_file_outlined),
-                label: Text(_transfertCatalogue
-                    ? 'Import en cours…' : 'Importer CSV'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _exporterCatalogue(modele: false),
-                icon: const Icon(Icons.download_outlined),
-                label: const Text('Exporter CSV'),
-              ),
-              TextButton(
-                onPressed: () => _exporterCatalogue(modele: true),
-                child: const Text('Modèle CSV'),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 25),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            _indicateur(
-              '${_produits.length}',
-              'produits',
-              Icons.inventory_2_outlined,
-            ),
-            if (_stockInitialAutorise)
-              _indicateur('$articles', 'articles', Icons.widgets_outlined),
-            if (_stockInitialAutorise)
-              _indicateur(
-                '$ruptures',
-                'en rupture',
-                Icons.error_outline_rounded,
-                alerte: ruptures > 0,
-              ),
-            if (!_stockInitialAutorise)
-              _indicateur(
-                _modeInventaire ? 'Inventaire' : 'Cycles',
-                'mode actif',
-                Icons.tune_rounded,
-              ),
-            if (_boutique?.role == 'owner' && _stockInitialAutorise)
-              _indicateur(
-                '${NumberFormat.decimalPattern('fr_FR').format(_valeurStockAchat)} FCFA',
-                'valeur du stock (achat)',
-                Icons.account_balance_wallet_outlined,
-              ),
-          ],
-        ),
-        const SizedBox(height: 27),
-        Container(
-          padding: EdgeInsets.all(large ? 19 : 15),
-          decoration: BoxDecoration(
-            color: WebPalette.paper,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: WebPalette.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        _titrePage(
+          'Mon stock',
+          sousTitre: resume,
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Text(
-                    'Produits',
-                    style: TextStyle(
-                      color: WebPalette.ink,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
+              if (patron)
+                FilledButton.icon(
+                  onPressed: _charge ? null : _ouvrirCreationProduit,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(large ? 'Ajouter un produit' : 'Ajouter'),
+                ),
+              PopupMenuButton<String>(
+                tooltip: 'Plus d’actions',
+                icon: const Icon(Icons.more_vert),
+                onSelected: (choix) {
+                  switch (choix) {
+                    case 'actualiser':
+                      if (_boutique != null) _chargerProduits(_boutique!);
+                    case 'archives':
+                      _ouvrirArchives();
+                    case 'importer':
+                      if (!_transfertCatalogue) _importerCatalogue();
+                    case 'exporter':
+                      _exporterCatalogue(modele: false);
+                    case 'modele':
+                      _exporterCatalogue(modele: true);
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'actualiser',
+                    child: Text('Actualiser'),
+                  ),
+                  if (patron && _stockInitialAutorise) ...[
+                    const PopupMenuItem(
+                      value: 'archives',
+                      child: Text('Archives'),
                     ),
-                  ),
-                  Text(
-                    '$nombreVisibles affiché${nombreVisibles > 1 ? 's' : ''}',
-                    style: const TextStyle(
-                      color: WebPalette.muted,
-                      fontSize: 12,
+                    PopupMenuItem(
+                      value: 'importer',
+                      enabled: !_transfertCatalogue,
+                      child: Text(_transfertCatalogue
+                          ? 'Import en cours…' : 'Importer CSV'),
                     ),
-                  ),
-                  TextButton.icon(
-                    onPressed: _boutique == null || _charge
-                        ? null
-                        : () => _chargerProduits(_boutique!),
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Actualiser'),
-                  ),
+                    const PopupMenuItem(
+                      value: 'exporter',
+                      child: Text('Exporter CSV'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'modele',
+                      child: Text('Modèle CSV'),
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 11),
-              TextField(
-                controller: _recherche,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  hintText: 'Rechercher un nom ou un code-barres',
-                  prefixIcon: Icon(Icons.search),
-                  isDense: true,
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _scannerCatalogue,
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('Scanner un QR ou un code-barres'),
-                ),
-              ),
-              if (_charge) ...[
-                const SizedBox(height: 15),
-                const LinearProgressIndicator(),
-              ],
-              if (_erreur != null) ...[
-                const SizedBox(height: 13),
-                Text(
-                  _erreur!,
-                  style: const TextStyle(color: WebPalette.danger),
-                ),
-              ],
-              if (!_charge && _boutiques.isEmpty) ...[
-                const SizedBox(height: 16),
-                const Text('Aucune boutique accessible avec ce compte.'),
-              ],
-              if (!_charge &&
-                  _boutique != null &&
-                  _produits.isEmpty &&
-                  _erreur == null) ...[
-                const SizedBox(height: 26),
-                const Icon(
-                  Icons.inventory_2_outlined,
-                  color: WebPalette.pine,
-                  size: 35,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Le catalogue est vide',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
-                ),
-                const SizedBox(height: 4),
-                const Text('Ajoute un premier produit pour commencer.'),
-                const SizedBox(height: 12),
-              ],
-              if (!_charge && _produits.isNotEmpty && nombreVisibles == 0) ...[
-                const SizedBox(height: 20),
-                const Text('Aucun produit ne correspond à ta recherche.'),
-              ],
             ],
           ),
         ),
-        if (nombreVisibles > 0) ...[
-          const SizedBox(height: 12),
-          if (large)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 22, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 4,
-                    child: Text(
-                      'PRODUIT',
-                      style: TextStyle(
-                        color: WebPalette.muted,
-                        fontSize: 10,
-                        letterSpacing: 1.3,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'STOCK',
-                      style: TextStyle(
-                        color: WebPalette.muted,
-                        fontSize: 10,
-                        letterSpacing: 1.3,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      'PRIX DE VENTE',
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        color: WebPalette.muted,
-                        fontSize: 10,
-                        letterSpacing: 1.3,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+        if (patron && _stockInitialAutorise)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: BoxDecoration(
+              color: WebPalette.pineDark,
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Valeur totale du stock',
+                    style: TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ),
+                Text(
+                  _fcfaCourt(_valeurStockAchat),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        TextField(
+          controller: _recherche,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Chercher un nom ou un code-barres',
+            prefixIcon: const Icon(Icons.search, size: 20),
+            suffixIcon: IconButton(
+              tooltip: 'Scanner un QR ou un code-barres',
+              onPressed: _scannerCatalogue,
+              icon: const Icon(Icons.qr_code_scanner, color: WebPalette.pine),
+            ),
+          ),
+        ),
+        if (_stockInitialAutorise) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final (cle, libelle) in const [
+                ('tous', 'Tous'),
+                ('bas', 'Stock bas'),
+                ('rupture', 'Rupture'),
+              ])
+                ChoiceChip(
+                  label: Text(libelle),
+                  selected: _filtreStock == cle,
+                  showCheckmark: false,
+                  selectedColor: WebPalette.pine,
+                  backgroundColor: WebPalette.paper,
+                  labelStyle: TextStyle(
+                    color: _filtreStock == cle ? Colors.white : WebPalette.ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  shape: const StadiumBorder(),
+                  onSelected: (_) => setState(() => _filtreStock = cle),
+                ),
+            ],
+          ),
         ],
+        const SizedBox(height: 10),
+        if (_charge) const LinearProgressIndicator(),
+        if (_erreur != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(_erreur!, style: const TextStyle(color: WebPalette.danger)),
+          ),
+        if (!_charge && _boutiques.isEmpty)
+          _messageVide('Aucune boutique accessible.', 'Ce compte n’est rattaché à aucune boutique.'),
+        if (!_charge && _boutique != null && _produits.isEmpty && _erreur == null)
+          _messageVide(
+            'Le catalogue est vide',
+            patron
+                ? 'Ajoute un premier produit pour commencer.'
+                : 'Le propriétaire n’a pas encore ajouté de produit.',
+          ),
+        if (!_charge && _produits.isNotEmpty && nombreVisibles == 0)
+          _messageVide(
+            'Aucun produit trouvé.',
+            _filtreStock == 'tous'
+                ? 'Essaie le nom ou le code.'
+                : 'Aucun produit dans ce filtre.',
+          ),
       ],
     );
   }
@@ -3567,41 +3655,27 @@ class _WebAccueilState extends State<_WebAccueil> {
     IconData icone, {
     bool alerte = false,
   }) => Container(
-    constraints: const BoxConstraints(minWidth: 145),
-    padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 15),
+    constraints: const BoxConstraints(minWidth: 140),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
     decoration: BoxDecoration(
-      color: alerte ? const Color(0xFFFFE8E1) : WebPalette.soft,
-      borderRadius: BorderRadius.circular(13),
-      border: Border.all(
-        color: alerte ? const Color(0xFFF0D2CB) : WebPalette.line,
-      ),
+      color: alerte ? const Color(0xFFFEECEB) : WebPalette.soft,
+      borderRadius: BorderRadius.circular(12),
     ),
-    child: Row(
+    child: Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(
-          icone,
-          size: 20,
-          color: alerte ? WebPalette.danger : WebPalette.pine,
+        Text(
+          valeur,
+          style: TextStyle(
+            color: alerte ? WebPalette.danger : WebPalette.ink,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
         ),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              valeur,
-              style: TextStyle(
-                color: alerte ? WebPalette.danger : WebPalette.ink,
-                fontSize: 19,
-                height: 1.1,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              libelle,
-              style: const TextStyle(color: WebPalette.muted, fontSize: 11),
-            ),
-          ],
+        Text(
+          libelle,
+          style: const TextStyle(color: WebPalette.muted, fontSize: 12),
         ),
       ],
     ),
@@ -3610,113 +3684,73 @@ class _WebAccueilState extends State<_WebAccueil> {
   Widget _ligneProduit(Map<String, dynamic> produit, bool large) {
     final nom = produit['name'] as String? ?? 'Produit';
     final quantite = (produit['quantity'] as num?)?.toInt() ?? 0;
-    final unite = (produit['unit'] as String?)?.trim() ?? '';
+    final minimum = (produit['min_quantity'] as num?)?.toInt() ?? 2;
     final prix = (produit['sell_price'] as num?)?.round() ?? 0;
-    final statut = _modeInventaire
-        ? 'Stock géré dans Inventaire'
-        : _modeCycles
-        ? 'Stock géré dans Cycles'
-        : '$quantite ${unite.isEmpty ? 'en stock' : unite}';
-    return InkWell(
-      onTap: () => _ouvrirFicheProduit(produit),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-        decoration: BoxDecoration(
-          color: WebPalette.paper,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: WebPalette.line),
-        ),
-        child: large
-            ? Row(
-                children: [
-                  _vignetteProduit(produit, 50),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    flex: 4,
-                    child: Text(
+    final rupture = quantite <= 0 && _stockInitialAutorise;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      color: WebPalette.paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: rupture
+            ? const BorderSide(color: Color(0xFFF5B7B1))
+            : BorderSide.none,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _ouvrirFicheProduit(produit),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+          child: Row(
+            children: [
+              _vignetteProduit(produit, 54),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
                       nom,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      statut,
                       style: TextStyle(
-                        color: quantite == 0 && _stockInitialAutorise
-                            ? WebPalette.danger
-                            : WebPalette.muted,
-                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: rupture ? WebPalette.muted : WebPalette.ink,
                       ),
                     ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Text(
-                      '$prix FCFA',
-                      textAlign: TextAlign.end,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  if (_boutique?.role == 'owner') ...[
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: 'Modifier $nom',
-                      onPressed: () => _ouvrirModificationProduit(produit),
-                      icon: const Icon(Icons.edit_outlined, size: 19),
-                    ),
-                  ],
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _vignetteProduit(produit, 54),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Text(
-                          nom,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
+                    const SizedBox(height: 6),
+                    if (_stockInitialAutorise)
+                      _pastilleStock(quantite, minimum)
+                    else
                       Text(
-                        '$prix FCFA',
+                        'Stock géré dans '
+                        '${_modeInventaire ? 'Inventaire' : 'Cycles'}',
                         style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                          color: WebPalette.muted,
+                          fontSize: 12,
                         ),
                       ),
-                      if (_boutique?.role == 'owner') ...[
-                        const SizedBox(width: 4),
-                        IconButton(
-                          tooltip: 'Modifier $nom',
-                          onPressed: () => _ouvrirModificationProduit(produit),
-                          icon: const Icon(Icons.edit_outlined, size: 19),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    statut,
-                    style: TextStyle(
-                      color: quantite == 0 && _stockInitialAutorise
-                          ? WebPalette.danger
-                          : WebPalette.muted,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              Text(
+                _fcfaCourt(prix),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  color: rupture ? WebPalette.muted : WebPalette.pine,
+                ),
+              ),
+              if (_boutique?.role == 'owner')
+                IconButton(
+                  tooltip: 'Modifier $nom',
+                  onPressed: () => _ouvrirModificationProduit(produit),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3726,9 +3760,8 @@ class _WebAccueilState extends State<_WebAccueil> {
         width: taille,
         height: taille,
         decoration: BoxDecoration(
-          color: WebPalette.canvas,
+          color: WebPalette.soft,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: WebPalette.line),
         ),
         clipBehavior: Clip.antiAlias,
         child: WebProductPhoto(url: produit['photo_url'] as String?),

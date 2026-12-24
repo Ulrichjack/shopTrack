@@ -376,8 +376,28 @@ journal, caisse, clôture, stock ; aucun coût reçu par le navigateur.
 appelées directement, pas depuis l'app) ; `dossiers_commandes.cout_matiere`,
 encore lisible par un vendeur en mode commandes.
 
-## À faire plus tard : refaire le design, ensemble
+## Design du mode simple : le web reproduit Android (24 décembre 2026)
 
-Décision d'Ulrich, le 20 décembre 2026 : l'interface web fait trop « généré par
-IA ». Le design sera refait à deux, après les fonctions et la sécurité. Ne pas
-lancer de refonte seul : partir de ses choix et de ses exemples.
+Décision d'Ulrich : l'ancienne interface faisait trop « générée par IA » ; le
+web doit **reproduire l'app Android**, écran par écran. Référence : captures
+de l'APK staging sur un vrai téléphone, et le code des écrans Android.
+
+- **Couleurs** : celles de `lib/core/constants/app_colors.dart`, reprises dans
+  `lib/web/web_theme.dart`. En-tête vert, fond gris clair.
+- **Onglets** : Accueil, Ventes, Stock, Bilan (+ Employés pour le patron).
+  La caisse n'est plus un onglet : la carte verte de l'accueil l'ouvre.
+- **Accueil** (`dashboard_screen.dart`) : carte « Caisse actuelle », « Bénéfice
+  net » (patron seulement), « Sorties » en rouge, NOUVELLE VENTE, Gérer mon
+  stock, clôture, alertes de stock bas.
+- **Vente** (`new_sale_screen.dart`, `sale_confirmation_screen.dart`) : un
+  toucher ou un scan ouvre un panneau en bas (prix, quantité −/saisie/+,
+  Ajouter au panier) ; barre du bas « N articles · total · Encaisser » ;
+  confirmation avec corbeille rouge.
+- **Stock** : bloc « Valeur totale du stock » (patron), puces Tous / Stock
+  bas / Rupture, pastilles de stock.
+- **Rouge = ce qui fait baisser** : sorties, bouton −, corbeille.
+
+Vérifié dans Chrome à 390×844 sur staging (vente de bout en bout comprise).
+**Pas encore vu sur un vrai iPhone.** Écrans d'administration (réglages,
+bilan, employés) : seulement les nouvelles couleurs. Ne pas les refondre sans
+Ulrich.

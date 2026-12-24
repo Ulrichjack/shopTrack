@@ -154,6 +154,10 @@ class _WebCashFormState extends State<WebCashForm> {
         const SizedBox(height: 14),
         FilledButton.icon(
           onPressed: _enCours ? null : _enregistrer,
+          // Une sortie fait baisser la caisse : rouge, comme sur Android.
+          style: widget.soldeInitial
+              ? null
+              : FilledButton.styleFrom(backgroundColor: WebPalette.danger),
           icon: const Icon(Icons.save_outlined),
           label: Text(_enCours ? 'Enregistrement…' : 'Enregistrer'),
         ),

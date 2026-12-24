@@ -10,8 +10,10 @@ class WebDestination {
   final IconData selectedIcon;
 }
 
-/// Même structure métier que la navigation Android : inventaire remplace le
-/// journal des ventes, cycles est réservé au propriétaire, commandes s'ajoute.
+/// Même structure que la navigation Android : Accueil, Ventes, Stock, Bilan.
+/// La caisse n'est pas un onglet : elle s'ouvre depuis la carte verte de
+/// l'accueil, comme sur Android. Inventaire remplace le journal des ventes,
+/// cycles est réservé au propriétaire, commandes s'ajoute.
 List<WebDestination> destinationsWeb({
   required bool inventairePeriodique,
   required bool cyclesActifs,
@@ -27,16 +29,9 @@ List<WebDestination> destinationsWeb({
   if (!inventairePeriodique)
     const WebDestination(
       WebPage.journal,
-      'Journal',
+      'Ventes',
       Icons.receipt_long_outlined,
       Icons.receipt_long,
-    ),
-  if (!inventairePeriodique && !cyclesActifs)
-    const WebDestination(
-      WebPage.caisse,
-      'Caisse',
-      Icons.account_balance_wallet_outlined,
-      Icons.account_balance_wallet,
     ),
   const WebDestination(
     WebPage.stock,

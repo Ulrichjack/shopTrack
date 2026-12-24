@@ -19,7 +19,6 @@ void main() {
     expect(pages(), [
       WebPage.accueil,
       WebPage.journal,
-      WebPage.caisse,
       WebPage.stock,
       WebPage.bilan,
       WebPage.employes,
@@ -27,7 +26,6 @@ void main() {
     expect(pages(patron: false), [
       WebPage.accueil,
       WebPage.journal,
-      WebPage.caisse,
       WebPage.stock,
     ]);
   });
