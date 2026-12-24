@@ -32,6 +32,23 @@
 
   <title>ShopTrack TEST — Ma boutique</title>
   <link rel="manifest" href="manifest.json">
+  <!-- Lecteur de codes-barres servi par notre site (voir web/zxing/README.md).
+       L'id est celui que cherche mobile_scanner : présent, il ne le recharge
+       pas depuis le CDN. Chargé avant Flutter pour être prêt au premier scan. -->
+  <script id="mobile-scanner-zxing-wasm" src="zxing/zxing-reader.js"></script>
+  <script>
+    if (window.ZXingWASM && ZXingWASM.prepareZXingModule) {
+      ZXingWASM.prepareZXingModule({
+        overrides: {
+          locateFile: function (chemin, prefixe) {
+            return chemin.endsWith('.wasm')
+              ? new URL('zxing/' + chemin, document.baseURI).href
+              : prefixe + chemin;
+          }
+        }
+      });
+    }
+  </script>
   <script>
     // Lu par lib/web/web_ecran_accueil_js.dart. iPadOS se présente comme un
     // Mac : on le reconnaît à l'écran tactile.

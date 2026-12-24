@@ -479,7 +479,15 @@ quel ; on choisit ensuite selon ses retours. Ne rien lancer avant.
   `arreterCameraNavigateur()` (`lib/core/platform/`) les éteint à la fermeture
   de l'écran. Vérifié dans Chrome : pistes `ended` après fermeture, réouverture
   normale.
-- **Lecture irrégulière sur iPhone** (non corrigé) : le code est dans le cadre
+- **Aucun code lu dans l'app installée sur l'écran d'accueil** **corrigé le
+  24/12** : le diagnostic (site de test) affichait « both async and sync
+  fetching of the wasm failed » : le moteur zxing (`.wasm`), téléchargé depuis
+  fastly.jsdelivr.net, ne se charge pas dans ce mode. Lecteur et moteur sont
+  désormais servis par notre site (`web/zxing/`, identiques au CDN). Vérifié
+  dans Chrome avec une fausse caméra filmant un EAN-13 et le CDN bloqué : code
+  détecté, plus aucune requête vers jsdelivr. Le diagnostic reste sur le site
+  de test jusqu'à confirmation sur l'iPhone.
+- **Lecture irrégulière sur iPhone** (probablement la même cause : à revoir) : le code est dans le cadre
   mais pas toujours lu. Sur le web, le lecteur zxing-wasm analyse l'image
   entière ; il rate surtout un code penché ou petit dans l'image. Pistes si ça
   gêne : limiter l'analyse au cadre (`scanWindow`), ne garder que EAN-13/8 et
