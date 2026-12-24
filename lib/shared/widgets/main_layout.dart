@@ -14,7 +14,8 @@ class MainLayout extends ConsumerWidget {
   const MainLayout({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) { // 👈 On ajoute WidgetRef ref
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 👈 On ajoute WidgetRef ref
 
     // 👈 ON LIT LE MODE ICI
     final isBossMode = ref.watch(appModeProvider).value ?? false;
@@ -23,6 +24,7 @@ class MainLayout extends ConsumerWidget {
     final settings = ref.watch(shopSettingsProvider).value;
     final isHierarchical = settings?.unitMode == 'hierarchical';
     final isPeriodic = settings?.saleCaptureMode == 'periodic';
+    final commandesActives = settings?.commandesEnabled ?? false;
 
     // Un seul endroit décide des onglets ET de leur ordre : impossible que
     // l'index tapé et l'index surligné se désynchronisent quand un onglet
@@ -43,13 +45,19 @@ class MainLayout extends ConsumerWidget {
           icon: Icons.receipt_long_outlined,
           activeIcon: Icons.receipt_long,
         ),
+      // Le stock reste ouvert au vendeur : sans les quantités il ne sait ni
+      // quoi répondre à un client, ni quand prévenir que l'étagère se vide.
+      // L'écran masque de lui-même la valeur totale du stock, et la fiche
+      // produit masque le prix d'achat et la marge — c'est l'argent qu'on
+      // cache, pas le nombre.
       const _NavDestination(
         route: '/products',
         label: 'Stock',
         icon: Icons.inventory_2_outlined,
         activeIcon: Icons.inventory_2,
       ),
-      if (isHierarchical)
+      // Même raison : un cycle porte le coût de l'arrivage et la marge.
+      if (isHierarchical && isBossMode)
         const _NavDestination(
           route: '/cycles',
           label: 'Cycles',
@@ -62,6 +70,17 @@ class MainLayout extends ConsumerWidget {
           label: 'Inventaire',
           icon: Icons.checklist_outlined,
           activeIcon: Icons.checklist,
+        ),
+      // Les commandes sont un onglet, pas un écran caché derrière l'accueil :
+      // c'est le seul endroit où vit l'argent déjà promis mais pas encore
+      // encaissé. Ouvert au vendeur aussi — c'est lui qui reçoit le client et
+      // encaisse l'acompte ; la propriétaire, elle, fixe le prix.
+      if (commandesActives)
+        const _NavDestination(
+          route: '/commandes',
+          label: 'Commandes',
+          icon: Icons.assignment_outlined,
+          activeIcon: Icons.assignment,
         ),
       // Le bilan mensuel se nourrit des ventes enregistrées : en inventaire
       // périodique il n'y en a aucune, l'onglet affichait des zéros. Le vrai
@@ -100,9 +119,7 @@ class MainLayout extends ConsumerWidget {
         children: [
           const SafeArea(
             bottom: false,
-            child: Column(
-              children: [OfflineBanner(), BlockedSyncBanner()],
-            ),
+            child: Column(children: [OfflineBanner(), BlockedSyncBanner()]),
           ),
           Expanded(child: child),
         ],

@@ -15,6 +15,7 @@ import '../../../../shared/widgets/shop_switcher.dart';
 import '../../../../core/providers/employees_provider.dart';
 import '../../../../core/providers/user_shops_provider.dart';
 import '../../../../core/providers/current_shop_provider.dart';
+import '../../../../core/version_application.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -792,6 +793,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             const SizedBox(height: 24),
 
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.privacy_tip_outlined),
+                    title: const Text('Confidentialité et mes données'),
+                    subtitle: const Text(
+                      'Informations, accès et rectification',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/privacy'),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.person_remove_outlined),
+                    title: const Text('Supprimer mon compte'),
+                    subtitle: const Text('Préparer une demande par e-mail'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/account-deletion'),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('Informations légales et licences'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/legal'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
             // --- BOUTON DÉCONNEXION ---
             ElevatedButton.icon(
               onPressed: _logout,
@@ -812,10 +845,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
 
             const SizedBox(height: 20),
-            const Center(
+            // La version, lue au démarrage et non écrite en dur.
+            //
+            // Elle affichait « v1.0.0 » sur une application en 1.3.0. Ce n'est
+            // pas cosmétique : c'est la première chose qu'on demande à un
+            // commerçant au téléphone quand quelque chose ne va pas, et une
+            // fausse réponse envoie chercher au mauvais endroit.
+            Center(
               child: Text(
-                'ShopTrack v1.0.0',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
+                'ShopTrack v${versionApplication.value}',
+                style: const TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ),
           ],

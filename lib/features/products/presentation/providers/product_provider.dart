@@ -6,6 +6,8 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+import '../../../../core/providers/employees_provider.dart';
+import '../../../../core/sync/table_selon_role.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/sync/sync_service.dart';
 import '../../../../core/sync/revision_donnees.dart';
@@ -104,6 +106,7 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
     minQuantity: p.minQuantity,
     barcode: p.barcode,
     photoUrl: p.photoUrl,
+    isIngredient: p.isIngredient,
     // Oubli initial : sans cette ligne l'unité existait en base mais
     // disparaissait dès le chargement. Les pastilles d'unités connues
     // restaient vides, et surtout MODIFIER un produit effaçait son unité —
@@ -208,8 +211,9 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
     final shopId = await ref.read(currentShopIdProvider.future);
     if (shopId == null || shopId.isEmpty) return null;
 
+    final estPatron = await ref.read(estProprietaireProvider.future);
     final remote = await Supabase.instance.client
-        .from('products')
+        .from(tableSelonRole('products', estPatron))
         .select()
         .eq('shop_id', shopId)
         .eq('barcode', barcode)
@@ -232,11 +236,17 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
     required int minQuantity,
     String? barcode,
     String? unit,
+    bool isIngredient = false,
     import_io.File? imageFile,
   }) async {
     state = const AsyncValue.loading();
     try {
       final isOnline = ref.read(connectivityProvider).value ?? true;
+      if (imageFile != null && !isOnline) {
+        throw Exception(
+          'Connecte-toi à Internet pour enregistrer la photo du produit.',
+        );
+      }
       final db = ref.read(localDbProvider);
 
       // La boutique ACTIVE, via la source unique.
@@ -287,6 +297,7 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
         'min_quantity': minQuantity,
         'barcode': finalBarcode,
         'photo_url': photoUrl,
+        'is_ingredient': isIngredient,
         if (unit != null && unit.trim().isNotEmpty) 'unit': unit.trim(),
       };
 
@@ -304,6 +315,7 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
               barcode: finalBarcode,
               photoUrl: photoUrl,
               unit: (unit == null || unit.trim().isEmpty) ? null : unit.trim(),
+              isIngredient: isIngredient,
             ),
           );
 
@@ -325,6 +337,7 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
     required int minQuantity,
     String? barcode,
     String? unit,
+    bool isIngredient = false,
     String? existingPhotoUrl,
     import_io.File? newImageFile,
   }) async {
@@ -332,6 +345,11 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
     state = const AsyncValue.loading();
     try {
       final isOnline = ref.read(connectivityProvider).value ?? true;
+      if (newImageFile != null && !isOnline) {
+        throw Exception(
+          'Connecte-toi à Internet pour enregistrer la photo du produit.',
+        );
+      }
       final db = ref.read(localDbProvider);
 
       // Même source que la création. Déduire la boutique du premier produit
@@ -374,6 +392,7 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
         'min_quantity': minQuantity,
         'barcode': finalBarcode,
         'photo_url': finalPhotoUrl,
+        'is_ingredient': isIngredient,
         if (unit != null && unit.trim().isNotEmpty) 'unit': unit.trim(),
       };
 
@@ -389,6 +408,7 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
           unit: drift.Value(
             (unit == null || unit.trim().isEmpty) ? null : unit.trim(),
           ),
+          isIngredient: drift.Value(isIngredient),
         ),
       );
 
@@ -583,6 +603,9 @@ class ProductNotifier extends AsyncNotifier<List<ProductEntity>> {
       await (db.update(db.localProducts)
             ..where((row) => row.id.equals(productId)))
           .write(LocalProductsCompanion(archivedAt: drift.Value(moment)));
+      // Réservé au patron, donc un `UPDATE_PRODUCT` ordinaire suffit : ranger
+      // un produit est une décision de catalogue, pas un geste urgent. Le
+      // vendeur n'en a pas le bouton — voir `product_detail_screen`.
       await db.addToQueue(
         'UPDATE_PRODUCT',
         jsonEncode({

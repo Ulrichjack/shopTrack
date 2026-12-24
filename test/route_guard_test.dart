@@ -16,6 +16,19 @@ void main() {
     emplacement: vers,
   );
 
+  test('le routeur se construit — toutes les routes sont déclarables', () {
+    // Ce test ne vérifie aucune règle métier : il construit simplement le
+    // routeur. C'est suffisant, parce que go_router valide sa configuration à
+    // la construction et refuse de démarrer si une route est mal placée.
+    //
+    // Le 31/08, `/transfers` portait `parentNavigatorKey: _shellNavigatorKey`
+    // en étant déclarée HORS du ShellRoute. go_router l'a refusé, et
+    // l'application entière s'est ouverte sur un écran rouge — pas seulement
+    // les transferts. Les 20 tests de garde passaient tous : ils testaient la
+    // fonction de redirection, jamais le routeur lui-même.
+    expect(goRouter.configuration.routes, isNotEmpty);
+  });
+
   group('sans être connecté', () {
     test('tout écran renvoie à la connexion', () {
       expect(route(connecte: false, vers: '/home'), '/login');
@@ -83,11 +96,98 @@ void main() {
       }
     });
 
-    test('les écrans ordinaires restent ouverts au vendeur', () {
-      expect(route(vers: '/home'), isNull);
+    test('les écrans de son métier restent ouverts au vendeur', () {
+      for (final vers in sellerAllowedRoutes) {
+        expect(
+          route(vers: vers),
+          isNull,
+          reason: '$vers fait partie du travail du vendeur',
+        );
+      }
+    });
+  });
+
+  group('liste blanche', () {
+    // Ce que douze routes oubliées ont coûté : le catalogue et ses prix
+    // d'achat, les arrivages et leur coût, la clôture et son écart de caisse
+    // étaient atteignables par un vendeur, par simple lien direct.
+    test('les écrans sensibles ne s\'ouvrent plus au vendeur', () {
+      const sensibles = [
+        '/add-product',
+        '/edit-product',
+        '/manage-units',
+        '/cycles',
+        '/create-cycle',
+        '/cycle-report',
+      ];
+      for (final vers in sensibles) {
+        expect(
+          route(vers: vers),
+          '/profile',
+          reason: '$vers expose des chiffres réservés au patron',
+        );
+      }
+    });
+
+    test('mais consulter le stock reste ouvert au vendeur', () {
+      // Fermé le 28/08, rouvert le lendemain. Sans les quantités, un vendeur
+      // ne sait ni quoi répondre à un client, ni quand prévenir que l'étagère
+      // se vide : il vend à l'aveugle.
+      //
+      // Ce qu'on cache n'est pas le NOMBRE mais l'ARGENT — prix d'achat,
+      // marge, valeur totale du stock. Les écrans s'en chargent eux-mêmes.
       expect(route(vers: '/products'), isNull);
-      expect(route(vers: '/sales/new'), isNull);
-      expect(route(vers: '/profile'), isNull);
+      expect(route(vers: '/product-detail'), isNull);
+
+      // Mais le catalogue lui-même appartient au patron : créer un article
+      // que le vendeur ne peut pas approvisionner ne lui sert à rien, et sans
+      // création il n'y a plus de faute de frappe à corriger.
+      expect(route(vers: '/add-product'), '/profile');
+      expect(route(vers: '/edit-product'), '/profile');
+    });
+
+    test('et il peut tenir la caisse de sa journée', () {
+      // Ouverts le 31/08. S'il paie le transport avec l'argent du tiroir sans
+      // pouvoir l'enregistrer, la caisse ne tombe plus juste le soir — et le
+      // manquant LUI est attribué. Et c'est lui qui compte le tiroir en
+      // fermant : la patronne n'est pas là.
+      expect(route(vers: '/cash-out'), isNull);
+      expect(route(vers: '/closing'), isNull);
+
+      // Et recevoir un transfert : c'est LE chemin par lequel il est
+      // réapprovisionné. Le fermer revenait à le laisser vendre jusqu'à
+      // l'étagère vide sans pouvoir enregistrer ce qui arrive.
+      expect(route(vers: '/transfers'), isNull);
+      expect(route(vers: '/transfer-detail'), isNull);
+
+      // Mais il CONSTATE, il ne consulte pas : le résultat de la boutique
+      // reste au patron.
+      expect(route(vers: '/bilan'), '/profile');
+      expect(route(vers: '/inventory-report'), '/profile');
+    });
+
+    test('un écran ajouté demain est fermé sans qu\'on y pense', () {
+      // LA propriété qui justifie la liste blanche. Avec une liste noire, ce
+      // test passait aussi — en laissant l'écran grand ouvert.
+      expect(route(vers: '/un-ecran-ajoute-plus-tard'), '/profile');
+      expect(
+        route(accesPatron: true, vers: '/un-ecran-ajoute-plus-tard'),
+        isNull,
+      );
+    });
+
+    test('aucun écran n\'est à la fois ouvert au vendeur et réservé', () {
+      expect(
+        sellerAllowedRoutes.intersection(bossOnlyRoutes),
+        isEmpty,
+        reason: 'les deux listes se contrediraient',
+      );
+    });
+
+    test('le patron atteint tout ce que le vendeur atteint', () {
+      for (final vers in sellerAllowedRoutes) {
+        expect(route(accesPatron: true, vers: vers), isNull);
+      }
     });
   });
 

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../database/app_database.dart';
+import '../providers/employees_provider.dart';
 import '../providers/current_shop_provider.dart';
 import 'pull_registry.dart';
 import 'revision_donnees.dart';
@@ -182,9 +183,13 @@ class SyncService {
         }
       }
 
+      final estPatron = await ref.read(estProprietaireProvider.future);
       final resultats = await Future.wait([
         for (final table in tablesTirees)
-          tirer(table.nom, table.tirer(supabase, shopId)),
+          tirer(
+            table.nom,
+            table.tirer(supabase, shopId, estPatron: estPatron),
+          ),
       ]);
 
       // Fusionner au lieu de vider les tables protège les écritures faites
@@ -398,6 +403,21 @@ class SyncService {
         return {'cycle:${payload['id']}'};
       case 'ADD_CASH_MOVEMENT':
         return {'caisse:${payload['id']}'};
+      // Un paiement dépend de son dossier, qui dépend de son client : la même
+      // portée pour les trois, sinon un paiement partirait avant le dossier
+      // qu'il référence et se ferait refuser sur une clé étrangère.
+      case 'ADD_CLIENT':
+      case 'UPDATE_CLIENT':
+        return {'client:${payload['id']}'};
+      case 'ADD_DOSSIER_COMMANDE':
+        return {'client:${payload['client_id']}', 'dossier:${payload['id']}'};
+      case 'ADD_PAIEMENT_COMMANDE':
+        return {'dossier:${payload['dossier_id']}'};
+      // Même portée que la création : fixer le prix d'un dossier encore en
+      // file doit attendre que le dossier existe côté serveur, sinon l'UPDATE
+      // ne trouve aucune ligne et le prix disparaît en silence.
+      case 'UPDATE_DOSSIER_COMMANDE':
+        return {'dossier:${payload['id']}'};
       case 'ADD_CLOSING':
         return {'cloture:${payload['shop_id']}:${payload['closing_date']}'};
       case 'SET_SHOP_SETTINGS':
@@ -434,6 +454,19 @@ class SyncService {
         await _syncSale(payload);
       case 'ADD_CASH_MOVEMENT':
         await supabase.from('cash_movements').upsert(payload);
+      case 'ADD_CLIENT':
+        await supabase.from('clients').upsert(payload);
+      case 'UPDATE_CLIENT':
+        await supabase.from('clients').update(payload).eq('id', payload['id']);
+      case 'ADD_DOSSIER_COMMANDE':
+        await supabase.from('dossiers_commandes').upsert(payload);
+      case 'ADD_PAIEMENT_COMMANDE':
+        await supabase.from('paiements_commandes').upsert(payload);
+      case 'UPDATE_DOSSIER_COMMANDE':
+        await supabase
+            .from('dossiers_commandes')
+            .update(payload)
+            .eq('id', payload['id']);
       case 'ADD_PRODUCT':
         await supabase.from('products').upsert(payload);
       case 'UPDATE_PRODUCT':
@@ -453,6 +486,14 @@ class SyncService {
           },
         );
       case 'ADD_CLOSING':
+        if (!await ref.read(estProprietaireProvider.future)) {
+          // Le téléphone d'un vendeur ignore la marge : le serveur la calcule.
+          await supabase.rpc(
+            'vendeur_cloturer',
+            params: {'p_cloture': payload},
+          );
+          return;
+        }
         await supabase
             .from('daily_closings')
             .upsert(payload, onConflict: 'shop_id,closing_date');
@@ -517,13 +558,22 @@ class SyncService {
     );
     final itemsData = List<Map<String, dynamic>>.from(payload['items']);
 
-    await supabase.from('sales').upsert(saleData);
     final rowsToInsert = itemsData.map((item) {
       final row = Map<String, dynamic>.from(item);
       row.remove('stock_movement_id');
       return row;
     }).toList();
-    await supabase.from('sale_items').upsert(rowsToInsert);
+    if (await ref.read(estProprietaireProvider.future)) {
+      await supabase.from('sales').upsert(saleData);
+      await supabase.from('sale_items').upsert(rowsToInsert);
+    } else {
+      // Ses bénéfices locaux sont faux (coûts à zéro) : ne jamais les envoyer
+      // dans les tables. Le serveur les calcule.
+      await supabase.rpc(
+        'vendeur_enregistrer_vente',
+        params: {'p_sale': saleData, 'p_items': rowsToInsert},
+      );
+    }
 
     for (final item in itemsData) {
       await supabase.rpc(

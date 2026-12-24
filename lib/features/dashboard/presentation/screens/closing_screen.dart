@@ -100,9 +100,23 @@ class _ClosingScreenState extends ConsumerState<ClosingScreen> {
                   ),
                   child: Column(
                     children: [
-                      _buildRow('Solde matin', dashboardState.morningBalance),
+                      _buildRow(
+                        'Solde au début du jour',
+                        dashboardState.morningBalance,
+                      ),
                       const Divider(),
                       _buildRow('Ventes (+)', dashboardState.totalSales),
+                      // Sans cette ligne, un acompte de commande entrait dans
+                      // le tiroir sans apparaître nulle part, pendant que son
+                      // remboursement se voyait dans les sorties. On lisait
+                      // « encaissé 12 000 » devant une caisse à 312 000.
+                      if (dashboardState.totalIncoming > 0) ...[
+                        const Divider(),
+                        _buildRow(
+                          'Autres entrées (+)',
+                          dashboardState.totalIncoming,
+                        ),
+                      ],
                       const Divider(),
                       _buildRow(
                         'Sorties (-)',

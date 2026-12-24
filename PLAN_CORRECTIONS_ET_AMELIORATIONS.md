@@ -676,6 +676,13 @@ journée, clôture, réouverture, détection de journée oubliée. Il grossit à
 chaque fonctionnalité. À découper **le jour où on y touche pour autre chose**,
 pas avant — un découpage pour lui-même ne rapporterait rien aujourd'hui.
 
+**`main.dart` orchestre directement la synchro liée au cycle de vie** : le
+widget racine possède l'observateur, le minuteur et l'appel au service. Cela
+fonctionne, mais couple le démarrage de l'interface à une responsabilité
+d'infrastructure et complique les tests isolés. Extraire un coordinateur dédié
+la prochaine fois que cette politique de synchronisation doit évoluer, pas
+dans un refactoring autonome.
+
 ---
 
 ## 13. Idées d'amélioration fonctionnelle
@@ -984,6 +991,12 @@ create policy "shoptrack_shops_owner_update" on shops
   with check (auth.uid() = owner_id);
 ```
 
+> ✅ **Cette politique arrive avec `202608270001_owner_seller_rls.sql`** (la
+> séparation propriétaire/vendeur), qui en avait besoin pour d'autres raisons.
+> Une fois cette migration appliquée, le renommage n'est plus bloqué par la
+> base : il ne reste que l'écran à refaire. Attention à la contrepartie notée
+> dans « Abonnement » — le même UPDATE ouvre aussi les colonnes `abonnement_*`.
+
 Sans elle, aucun code client ne peut fonctionner. Le reste était prêt : la
 méthode `renommer()` (mise à jour distante, rafraîchissement de
 `cached_shop_name`, invalidation de `userShopsProvider`) et sa boîte de
@@ -1013,6 +1026,15 @@ attendu est d'appuyer sur le nombre et de le taper.
 champ libre permet de taper 200 là où les boutons s'arrêtaient à 20, et une
 vente supérieure au stock passerait en négatif. Même famille de piège que le
 plafond des pertes en inventaire (cf. `docs/PIEGES_CONNUS.md`).
+
+**Redemandé le 29/08, en pleine simulation d'une semaine de ventes.** Vingt
+crédits téléphoniques, c'est vingt appuis sur « + » avant de pouvoir valider.
+Le développeur a arrêté sa saisie pour signaler le problème — c'est le meilleur
+indicateur possible qu'il faut le traiter : une gêne qui interrompt celui qui
+teste interrompra celui qui vend, tous les jours.
+
+Priorité relevée en conséquence : c'est le geste le plus répété de toute
+l'application.
 
 ### Inventaire — un produit compté seul sort du rang, en silence
 
@@ -1121,6 +1143,20 @@ Trois colonnes sur `shops` : `abonnement_actif`, `abonnement_jusqu_au`,
 Supabase** — la table n'a aucune politique UPDATE, donc aucun client ne peut y
 toucher.
 
+> ⚠️ **Ceci cesse d'être vrai avec `202608270001_owner_seller_rls.sql`.** Cette
+> migration ajoute l'UPDATE propriétaire sur `shops` — nécessaire par ailleurs,
+> voir « Renommer une boutique » — et **elle couvre toutes les colonnes de la
+> ligne, `abonnement_*` comprises**. Un propriétaire pourra donc remettre son
+> propre abonnement à `true` depuis n'importe quel navigateur, avec son mot de
+> passe.
+>
+> Sans effet aujourd'hui : rien ne lit ces colonnes. Mais **c'est la première
+> chose à fermer le jour où le blocage sera branché**, sinon il se contourne en
+> une requête. Deux façons : des privilèges de colonne (`revoke update
+> (abonnement_actif, ...) on shops from authenticated`), ou une RPC dédiée qui
+> soit la seule à pouvoir les écrire. La seconde est plus lisible et laisse une
+> trace de qui a changé quoi.
+
 **Rien n'est branché dessus.** L'app ne les lit pas, personne ne peut être coupé
 par accident. C'était l'intention : poser le registre pendant qu'il n'y a qu'un
 client, garder le blocage pour le jour où il y en aura plusieurs.
@@ -1189,3 +1225,273 @@ tournant* — compter des sous-ensembles à tour de rôle. L'autre modèle,
 l'*inventaire périodique*, arrête la boutique pour tout compter d'un coup.
 ShopTrack laisse faire le premier mais calcule comme le second, et c'est de là
 que vient la tension.
+
+---
+
+### Inventaire — corrigé le 27/08/2026 : le bilan ne ment plus
+
+Trois correctifs livrés ensemble, après une revue croisée du calcul et une
+vérification sur les données réelles d'un client (11 boutiques, 329 comptages).
+
+**Le défaut central** : le rapport additionnait les sorties de chaque produit
+sur **sa propre fenêtre**, puis comparait ce total aux recettes d'**une seule
+grande enveloppe**. Avec la moitié du catalogue recomptée, il annonçait plus
+d'un million d'excédent qui n'existait pas. Voir piège n°25.
+
+**Ce qui est fait :**
+
+| | Correctif | Vérifié par |
+|---|---|---|
+| B | `verdictFinancierFiable` garde le bénéfice, l'écart et les mêmes sections du PDF. Exige que tout soit compté **et** qu'aucune recette ne manque | piège n°25 |
+| C | La liste des produits à finir se calcule sur le **maximum** de comptages, minimum deux — elle sortait vide juste après un premier tour complet | piège n°27 |
+| A | Un archivé ne borne plus rien, mais reste dans les périodes où il a servi | piège n°26 |
+| F | `test/inventory_bilan_partiel_test.dart` — quatre scénarios de non-régression | 134 tests au total |
+
+**Décision de conception, prise avec le client** : pas de pourcentage de
+couverture, pas d'écart « estimé », pas de marge d'erreur. Un commerçant ne
+veut pas interpréter un chiffre, il veut son résultat. **Deux états seulement**
+— soit le bénéfice s'affiche, soit l'app dit ce qu'il reste à faire et nomme
+les produits.
+
+**Ce qui reste — D, les sessions de comptage**
+
+Le modèle actuel reste contraignant : il faut tout compter pour obtenir un
+résultat, et un tour partiel n'ouvre aucune période. C'est honnête, ce n'est
+pas pratique.
+
+La suite est le modèle de session — « Commencer un comptage » / « Terminer »,
+partiellement ou complètement — qui remplace l'appariement par numéro et fige
+le bilan à la clôture. Deux tables et une colonne suffisent :
+
+- `inventory_sessions` — dates, statut, totaux figés à la clôture (la session
+  close **est** le bilan, pas besoin d'une table `inventory_reports` séparée) ;
+- `inventory_session_results` — le résultat par produit au moment de la clôture ;
+- `inventory_counts.session_id` — nullable, les données existantes restent
+  valides.
+
+⚠️ Chaque table ajoutée doit entrer dans `tablesTirees` : c'est la source des
+bugs les plus silencieux du projet. Deux tables plutôt que quatre, exprès.
+
+**Avant de construire D, on mesure.** Le design dépend de faits qu'on n'a pas
+encore : largeur réelle des vagues, tours terminés ou abandonnés, produits
+jamais recomptés. Ces faits sont **déjà dans Supabase** — les comptages portent
+leurs dates, aucune instrumentation à ajouter. Deux semaines d'observation d'un
+client réel valent mieux qu'un modèle deviné.
+
+Relevé au 27/08 sur ce client : 324 produits comptés en **3 jours** dans sa
+boutique de référence, 47 en un seul jour dans une autre. Ses vagues sont donc
+serrées — le décalage résiduel est faible aujourd'hui, mais il grandira avec
+le nombre de boutiques.
+
+**Consigne terrain, gratuite et efficace** : compter tous les produits dans la
+même tranche horaire, boutique fermée — avant l'ouverture ou après la
+fermeture. C'est le stock-take classique du commerce, et c'est ce qui rend le
+rapprochement exact au lieu d'approximatif. Un article compté à 8 h puis vendu
+à 14 h ne représente plus le stock du soir.
+
+##### Ce que D ne résout PAS
+
+À ne pas oublier au moment de le construire, sous peine de promettre ce qu'on
+ne peut pas tenir : **D ne règle rien au problème de la caisse.** La recette
+reste un montant unique pour toute la boutique, donc une session partielle ne
+pourra toujours pas produire un bénéfice exact sur 100 produits parmi 324.
+
+D apporte deux choses, et deux seulement : **l'ergonomie** (savoir où on en
+est, terminer quand on le décide, ne plus être bloqué par un produit en avance)
+et **le figement** (un bilan clôturé ne bouge plus quand une recette arrive en
+retard ou qu'un comptage remonte d'un second téléphone).
+
+La partie réellement utile du comptage partiel — voir ce qui est sorti des
+produits qu'on a comptés — **fonctionne déjà** depuis le 27/08 : la liste « ce
+qui a été vendu » s'affiche même quand le verdict est bloqué.
+
+##### Les cinq questions à trancher AVANT d'écrire D
+
+Chaque réponse change une décision de conception. Aucune ne se devine.
+
+| Question | Si oui | Si non |
+|---|---|---|
+| Termine-t-il un tour complet ? | « Terminer complètement » est le chemin principal | « Terminer partiellement » devient la fonction centrale |
+| Ses vagues durent combien de jours ? | 1-3 j → D est surtout de l'ergonomie | 2 semaines → il faut traiter le décalage explicitement |
+| Compte-t-il par rayon ou catégorie ? | Une session doit pouvoir viser un sous-ensemble | Une session = toute la boutique |
+| Quels produits ne sont jamais recomptés ? | Il faut un mécanisme d'abandon explicite | Rien à prévoir |
+| Combien de jours de recette oublie-t-il ? | Le déblocage en un geste devient prioritaire | Le blocage actuel est acceptable |
+
+##### ⚠️ Le vrai risque : la migration des comptages existants
+
+Un client a déjà **329 comptages** sans `session_id`. Deux chemins, et le
+mauvais coûte cher :
+
+- **les laisser à `null`** et garder l'appariement par rang à côté → deux
+  logiques en parallèle pour toujours, chacune avec ses bugs ;
+- **les regrouper en sessions rétroactives**, par proximité de dates.
+
+Le regroupement demande une **fenêtre**. Trois jours ? Une semaine ? Deux ? On
+sait qu'un tour a duré 3 jours — on ignore si c'est son rythme ou une
+exception. **Une fenêtre trop large fusionne des périodes distinctes ; trop
+étroite en invente.** Dans les deux cas sur des bilans qu'il a peut-être déjà
+imprimés, ce que tout le reste du travail existe pour empêcher.
+
+C'est ça, la raison concrète de mesurer d'abord : un chiffre qui décide d'une
+ligne de code de migration, pas de la prudence en l'air.
+
+##### Les requêtes de mesure — à lancer chaque semaine
+
+Aucune instrumentation à ajouter : les comptages portent déjà leurs dates.
+
+```sql
+-- Largeur des vagues et avancement, par boutique
+select s.name, count(distinct ic.product_id) as produits_comptes,
+       count(*) as comptages,
+       max(ic.counted_at)::date - min(ic.counted_at)::date as etalement_jours,
+       count(distinct ic.counted_at::date) as jours_distincts
+from inventory_counts ic join shops s on s.id = ic.shop_id
+group by s.name order by comptages desc;
+
+-- Répartition : combien de produits à 1, 2, 3 comptages ?
+-- Dit s'il TERMINE ses tours ou s'il les abandonne.
+select fois_compte, count(*) as nb_produits from (
+  select product_id, count(*) as fois_compte
+  from inventory_counts where shop_id = '<id>' group by product_id
+) t group by fois_compte order by fois_compte;
+
+-- Jours sans recette notée, sur la période en cours
+select generate_series::date as jour_sans_recette
+from generate_series('<debut>'::date, current_date - 1, '1 day')
+where generate_series::date not in (
+  select date from shop_takings where shop_id = '<id>'
+);
+```
+
+---
+
+### Inventaire — deux bugs trouvés par le test manuel du 27/08
+
+Trouvés en déroulant un vrai scénario sur émulateur, après que les 134 tests
+automatiques soient passés au vert. Les deux sont corrigés et couverts.
+
+**Un produit compté plus que possible faisait un faux excédent.** Cent au
+départ, cent vingt comptés, un arrivage de cinquante non saisi : les sorties
+partent en négatif, sont ramenées à zéro, et trente ventes réelles
+disparaissent de l'attendu. Leur argent reste dans la caisse — l'écart repart
+donc en excédent fantôme, exactement le défaut du piège n°25 par une autre
+porte. `verdictFinancierFiable` exige désormais aussi
+`result.inconsistentProducts.isEmpty`. Le comptage lui-même n'est toujours
+jamais refusé : c'est une observation.
+
+**Le jour de bascule était réclamé des deux côtés.** Voir piège n°28. À partir
+de la deuxième période, le bilan était bloqué **définitivement**. C'est le
+correctif du matin qui a transformé ce défaut cosmétique en mur.
+
+#### Reste à faire — rendre le blocage réparable
+
+Le bilan se bloque quand un jour de recette manque, et c'est juste. Mais il
+n'offre **aucune porte de sortie** : le commerçant lit « 22 août » et doit
+aller chercher l'écran de saisie ailleurs dans l'application.
+
+- **Rendre la date du bandeau cliquable** → saisie directe de la recette de ce
+  jour-là. `saveTaking` accepte déjà n'importe quelle date et
+  `daily_takings_screen` existe : c'est du câblage, pas une fonctionnalité.
+- **Ajouter « boutique fermée ce jour-là »** (= 0 F) pour les dimanches et
+  jours fériés, plutôt que de faire saisir un zéro qui ressemble à un oubli.
+
+Décision prise le 27/08 : **on garde la saisie quotidienne**, on ne passe pas à
+un montant unique par période. Le bilan n'utilise que la SOMME des recettes, la
+granularité quotidienne n'est donc pas une nécessité technique — mais un
+montant du jour se retrouve de mémoire, un total du mois se devine. Un total
+deviné rendrait tout le bilan faux en silence, ce qu'on passe cette journée à
+éliminer. C'est aussi l'habitude réelle des clients (le cahier du soir).
+
+#### Ce que le test manuel a encore prouvé
+
+Les deux bugs sont passés à travers 134 tests automatiques verts. Aucun ne
+construisait deux périodes successives avec des recettes complètes, ni un
+comptage supérieur au stock possible. Le scénario manuel — six produits, deux
+vagues, une date d'émulateur avancée de trois jours — les a sortis en une
+heure. À refaire avant chaque livraison.
+
+La boutique de test `TEST BILAN` (6 produits, premier comptage daté, recettes
+quotidiennes) est conservée sur Supabase : elle rejoue ce scénario en dix
+minutes.
+
+---
+
+### À élucider — relevés le 29/08/2026
+
+**Il faut parfois taper deux fois pour se connecter.** Signalé par le
+développeur. Les traces montrent deux `[AUTH] échec de la connexion :
+AuthApiException(invalid_credentials)` à six secondes d'intervalle, suivis
+d'une connexion réussie. Deux lectures possibles, et on ne sait pas laquelle :
+
+- le premier appui part avec un champ pas encore validé (le clavier garde la
+  dernière lettre tant qu'on n'a pas quitté le champ) — ce serait un problème
+  de saisie, pas d'authentification ;
+- ou le premier envoi utilise un état périmé après une déconnexion.
+
+À reproduire en traçant ce qui est réellement envoyé — sans jamais journaliser
+le mot de passe, seulement sa longueur.
+
+**Un vendeur s'est retrouvé avec une application vide.** Ses boutiques
+s'affichaient (`[SHOPS] réponse brute` les listait), mais aucun produit :
+0 ligne en base locale, file d'attente vide, boutique active bien renseignée.
+Aucun téléchargement n'était parti, et **aucune trace ne le disait**.
+
+Cause du silence, elle, identifiée et corrigée : `pullDataFromSupabase` attrape
+les erreurs de requête table par table, mais **pas celles du mapping** — celui-
+ci vit dans la transaction, hors du filet. L'exception remontait jusqu'aux deux
+`catch` muets de `session_handover` et du minuteur de `main.dart`, où elle
+disparaissait. Les deux tracent désormais l'erreur et sa pile.
+
+Non reproduit après réinstallation. La cause reste inconnue ; la prochaine
+occurrence sera lisible.
+
+**Piste à écarter en premier** : `if (_isPulling || await
+db.getPendingCount() > 0) return;` sort de `pullDataFromSupabase` **sans
+aucune trace**. C'est volontaire — une opération en attente rend le serveur
+périmé — mais indistinguable d'une panne pour qui lit les journaux.
+
+## Relevés pendant le test à deux rôles — 03/09/2026
+
+Trois défauts vus en utilisant le vrai produit (build release), par ordre de
+gravité.
+
+### 1. L'argent reçu après la clôture disparaissait — CORRIGÉ le 03/09
+
+Clôture à 18h, acompte à 19h : les billets entraient dans le tiroir et
+n'existaient nulle part. Le solde du lendemain repartait du comptage puis
+n'ajoutait que ce qui suivait **minuit** — six heures de recettes perdues
+chaque soir. La table ne gardait que le jour de la clôture, jamais son heure.
+
+Corrigé par `202609030001_heure_de_cloture.sql` : la frontière devient
+l'instant réel du comptage. Quatre tests figent le comportement, dont un qui
+garde l'ancienne erreur pour que personne ne la rétablisse en croyant
+simplifier.
+
+⚠️ On n'a **pas** bloqué l'encaissement après clôture. C'est le réflexe, et
+c'est le piège déjà payé trois fois : la cliente verse quand même, la vendeuse
+prend les billets, et l'argent entre sans être noté. On remplacerait un chiffre
+faux par un manquant inexpliqué au nom de quelqu'un.
+
+### 2. Créer une boutique perd le mode en cours — À FAIRE
+
+Depuis une boutique en mode « commandes avec acompte », créer une nouvelle
+boutique donne une boutique en **mode simple**. Les réglages sont par boutique
+et la nouvelle repart des valeurs par défaut.
+
+Ce n'est pas faux — deux boutiques peuvent légitimement différer — mais c'est
+surprenant : on croit avoir créé une boutique de commandes et l'onglet manque.
+
+Piste : proposer à la création « reprendre les réglages de la boutique
+actuelle ? », plutôt que de recopier en silence. Un commerçant qui ouvre un
+second point de vente veut presque toujours le même mode ; celui qui ouvre un
+autre métier, non.
+
+### 3. Une déconnexion qui échoue sur le réseau laisse la session — À FAIRE
+
+Vu le 03/09 : `AuthRetryableFetchException` sur `/auth/v1/logout`, coupure
+réseau de l'émulateur. L'application est restée connectée.
+
+La session locale devrait être effacée **même si le serveur ne répond pas** :
+se déconnecter est une décision de l'utilisateur, pas une négociation avec le
+réseau. Sinon on reste coincé sur un compte parce qu'une requête a échoué — et
+sur ce projet, changer de rôle demande justement de se déconnecter.
